@@ -37,10 +37,20 @@ let pedido = /^[0-9a-f-]{36}$/i.test(params.get('pedido') || '') ? params.get('p
 let atual = null, espiando = null, emailPedido = '';
 const parar = () => { clearTimeout(espiando); clearInterval(espiando); };
 
+// Uma marca por passo, para ver onde as pessoas desistem (Meta e Clarity).
+const medidas = new Set();
+function medir(passo) {
+  if (medidas.has(passo)) return;
+  medidas.add(passo);
+  fbq('trackCustom', 'Passo', { passo });
+  if (window.clarity) clarity('event', 'passo_' + passo);
+}
+
 function mostrar(n, rolar = true) {
   atual = String(n);
   $$('.etapa').forEach(e => { e.hidden = e.dataset.etapa !== atual; });
   $$('.etapa .erro').forEach(e => { e.textContent = ''; });
+  medir(atual);
   if (!rolar) return;
   $('#criar').scrollIntoView({ block: 'start' });
   const t = $(`[data-etapa="${atual}"] h2`);
@@ -206,6 +216,27 @@ $$('[data-novo]').forEach(b => b.addEventListener('click', () => {
   $$('[name=relacao]').forEach(i => { i.checked = false; });
   preencher(); mostrar(1);
 }));
+
+/* vídeo de demonstração: roda mudo quando aparece; com som, recomeça do início */
+const filme = $('#filme');
+let comSom = false;
+const botaoSom = () => { $('#btnSom').textContent = !comSom ? 'Ouvir com som' : filme.paused ? 'Continuar' : 'Pausar'; };
+const tocarFilme = () => filme.play().catch(() => {});
+$('#btnSom').addEventListener('click', () => {
+  if (!comSom) {
+    comSom = true; filme.muted = false; filme.loop = false; filme.currentTime = 0;
+    $$('audio').forEach(x => x.pause());
+    tocarFilme(); botaoSom(); fbq('trackCustom', 'VideoComSom');
+  } else if (filme.paused) tocarFilme(); else filme.pause();
+});
+filme.addEventListener('click', () => $('#btnSom').click());
+['play', 'pause'].forEach(e => filme.addEventListener(e, botaoSom));
+filme.addEventListener('ended', () => { comSom = false; filme.muted = true; filme.loop = true; botaoSom(); });
+document.addEventListener('play', e => { if (e.target.tagName === 'AUDIO') filme.pause(); }, true);
+new IntersectionObserver(([x]) => {
+  if (!x.isIntersecting) filme.pause();
+  else if (!comSom && !matchMedia('(prefers-reduced-motion:reduce)').matches) tocarFilme();
+}, { threshold: .35 }).observe(filme);
 
 function preencher() {
   pintarNomes();

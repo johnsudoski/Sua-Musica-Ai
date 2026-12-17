@@ -25,7 +25,6 @@ section h2{font-size:clamp(28px,6vw,40px);font-weight:700;margin-bottom:22px}
 .exemplo{background:var(--folha)}
 .exemplo .dois{display:grid;gap:30px;align-items:center}
 @media(min-width:800px){.exemplo .dois{grid-template-columns:1.1fr 1fr;gap:56px}}
-.exemplo figure{margin:0}.exemplo img{border-radius:14px;width:100%;height:auto}.exemplo figcaption{font-size:13px;color:var(--apagado);margin-top:8px}
 .contou{font-size:19px;line-height:1.55}
 .rot{font-weight:700;margin-bottom:10px}
 .estrofe{font:600 21px/1.45 Gabarito,sans-serif;white-space:pre-line}
@@ -77,6 +76,10 @@ details{border-top:1px solid var(--linha);padding:16px 0}details:last-of-type{bo
 summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;max-width:40em}
 .fim{background:var(--noite);color:#fff;text-align:center}.fim h2{margin-bottom:24px}
 .rodape{border:0}.rodape p{margin-bottom:12px}
+.veja{display:inline-block;padding:8px 0;margin-top:4px;font-weight:600;text-underline-offset:3px}
+.filme{max-width:440px;width:100%;margin-inline:auto;scroll-margin-top:16px}
+.filme video{width:100%;height:auto;display:block;border-radius:18px;background:#8f1d17;box-shadow:0 14px 40px rgba(16,36,27,.25);cursor:pointer}
+.filme .btn{width:100%;margin-top:14px}
 /* Natal */
 .topo{position:relative}
 .topo nav{position:relative;z-index:1}
@@ -109,6 +112,7 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
       <h1 id="titulo">Crie a música de Natal da sua família</h1>
       <p class="apoio" id="apoio">Você conta os nomes e uma história. A letra sai na hora, você muda o que quiser e ouve a música cantada.</p>
       <p class="prazo so-natal">Peça até 24/12, às 18h, para tocar na ceia.</p>
+      <a class="veja" href="#video">Ver como funciona em 30 segundos</a>
     </div>
     <div id="criar"><div class="painel" id="painel">
 
@@ -201,8 +205,9 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
 </div></header>
 
 <section class="exemplo"><div class="larg dois">
-  <figure><img src="/ceia.jpg" width="1440" height="960" loading="lazy" alt="Família reunida em volta da mesa de Natal no quintal, ouvindo uma música no celular"><figcaption>Imagem ilustrativa criada com IA.</figcaption></figure>
-  <div><h2>A sua história vira a letra</h2>
+  <div class="filme" id="video"><video id="filme" src="/como-funciona.mp4" poster="/como-funciona.jpg" width="720" height="960" muted loop playsinline preload="none" aria-label="Demonstração: a pessoa escreve os nomes, conta uma história, lê a letra e ouve a música"></video>
+    <button type="button" class="btn" id="btnSom">Ouvir com som</button></div>
+  <div><h2>Veja uma música nascer</h2>
     <p class="rot">Alguém conta</p><p class="contou">“No ano em que o peru queimou, Marcos pediu pizza e a Bia serviu na travessa de Natal como se nada tivesse acontecido.”</p>
     <p class="rot" style="margin-top:22px">E a música canta</p><p class="estrofe">Teve o ano em que o peru queimou
 E o Marcos pediu pizza pro jantar
