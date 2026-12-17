@@ -5,37 +5,35 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sua Música AI: uma música com os nomes da sua família</title>
 <meta name="description" content="Conte os nomes e uma lembrança. Leia a letra e ouça um trecho de graça. Só paga se gostar.">
-<meta property="og:title" content="A música da ceia deste ano é sobre a sua família">
+<meta property="og:title" content="Crie a música de Natal da sua família">
 <meta property="og:description" content="Leia a letra e ouça um trecho de graça. Só paga se gostar.">
 <meta property="og:image" content="https://sua-musica-ai-production.up.railway.app/ceia.jpg">
 <meta name="theme-color" content="#10241b">
-<link rel="preload" as="image" href="/ceia.jpg">
 <link rel="stylesheet" href="/base.css">
 <style>
 .topo{background:var(--noite);color:#fff}
 .topo nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;font-size:16px}
-.capa{display:grid;gap:28px;padding:8px 0 40px}
-.capa h1{font-size:clamp(36px,9.2vw,58px);font-weight:800}
-.capa .apoio{font-size:19px;color:#dbe5dd;margin:16px 0 24px;max-width:30em}
-.capa .prazo{margin-top:14px;font-size:16px;color:var(--luz);font-weight:600}
-.capa figure{margin:0}
-.capa figure img{border-radius:14px;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
-.capa figcaption{font-size:13px;color:#a9bbae;margin-top:8px}
-@media(min-width:900px){.capa{grid-template-columns:1fr 1.08fr;align-items:center;gap:52px;padding:26px 0 64px}}
+
+.capa{display:grid;gap:24px;padding:4px 0 36px}
+.capa h1{font-size:clamp(34px,9vw,60px);font-weight:800}
+.capa .apoio{font-size:18px;color:#dbe5dd;margin:12px 0 0;max-width:30em}
+.capa .prazo{margin-top:10px;font-size:16px;color:var(--luz);font-weight:600}
+@media(min-width:900px){.capa{grid-template-columns:1fr 1.05fr;align-items:center;gap:56px;padding:20px 0 64px}}
 section{padding:56px 0}
 section h2{font-size:clamp(28px,6vw,40px);font-weight:700;margin-bottom:22px}
 .exemplo{background:var(--folha)}
-.exemplo .dois{display:grid;gap:30px}
-@media(min-width:800px){.exemplo .dois{grid-template-columns:1fr 1fr;gap:56px}}
+.exemplo .dois{display:grid;gap:30px;align-items:center}
+@media(min-width:800px){.exemplo .dois{grid-template-columns:1.1fr 1fr;gap:56px}}
+.exemplo figure{margin:0}.exemplo img{border-radius:14px;width:100%;height:auto}.exemplo figcaption{font-size:13px;color:var(--apagado);margin-top:8px}
 .contou{font-size:19px;line-height:1.55}
 .rot{font-weight:700;margin-bottom:10px}
 .estrofe{font:600 21px/1.45 Gabarito,sans-serif;white-space:pre-line}
-.som{margin-top:34px;padding-top:26px;border-top:1px solid var(--linha);max-width:620px}
-.som p{margin-bottom:12px}
-#criar{background:var(--mata);color:#fff;padding:28px 0}
-@media(min-width:640px){#criar{padding:56px 0}}
-.painel{background:var(--folha);color:var(--tinta);border-radius:18px;padding:26px 22px 28px;min-height:420px}
-@media(min-width:640px){.painel{padding:38px 40px}}
+#criar{scroll-margin-top:16px;min-width:0}
+.btn.grande{min-height:64px;font-size:21px}
+#nome{font-size:20px;min-height:58px}
+.outra{margin-top:28px;padding-top:22px;border-top:1px solid var(--linha)}.outra p{font-weight:700;margin-bottom:10px}
+.painel{background:var(--folha);color:var(--tinta);border-radius:18px;padding:24px 20px 24px}
+@media(min-width:640px){.painel{padding:34px 36px}}
 .etapa h2{font-size:clamp(25px,6vw,32px);margin-bottom:8px}
 .etapa .dica{color:var(--apagado);margin-bottom:20px}
 .passo{display:flex;align-items:center;justify-content:space-between;color:var(--apagado);font-size:15px;min-height:40px;margin-bottom:6px}
@@ -85,31 +83,24 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
   <nav><a class="marca" href="/">Sua Música AI</a><a href="/obrigado">Já comprei</a></nav>
   <div class="capa">
     <div>
-      <h1 id="titulo">A música da ceia deste ano é sobre a sua família</h1>
-      <p class="apoio" id="apoio">Conte os nomes e uma lembrança. Leia a letra e ouça um trecho de graça. Só paga se gostar.</p>
-      <a class="btn" href="#criar" id="btnTopo">Criar a música da minha família</a>
+      <h1 id="titulo">Crie a música de Natal da sua família</h1>
+      <p class="apoio" id="apoio">Você conta os nomes e uma história. A letra sai na hora, você muda o que quiser e ouve a música cantada.</p>
       <p class="prazo so-natal">Peça até 24/12, às 18h, para tocar na ceia.</p>
     </div>
-    <figure><img src="/ceia.jpg" width="1440" height="960" alt="Família reunida em volta da mesa de Natal no quintal, ouvindo uma música no celular"><figcaption>Imagem ilustrativa criada com IA.</figcaption></figure>
-  </div>
-</div></header>
-
-<section class="exemplo"><div class="larg">
-  <h2>Do que você conta, sai a letra</h2>
-  <div class="dois">
-    <div><p class="rot">O que foi contado</p><p class="contou">“No ano em que o peru queimou, Marcos pediu pizza e a Bia serviu na travessa de Natal como se nada tivesse acontecido.”</p></div>
-    <div><p class="rot">O que virou</p><p class="estrofe">Teve o ano em que o peru queimou
-E o Marcos pediu pizza pro jantar
-A Bia pôs na travessa de Natal
-E serviu como quem sabe disfarçar</p></div>
-  </div>
-  <div class="som"><p><strong>Ouça uma música pronta.</strong> Exemplo feito por nós, para uma mãe chamada Tereza.</p><audio controls preload="none" src="/audio/tereza.mp3"></audio></div>
-</div></section>
-
-<section id="criar"><div class="estreito"><div class="painel" id="painel">
+    <div id="criar"><div class="painel" id="painel">
 
   <form class="etapa" data-etapa="1" novalidate>
-    <div class="passo"><span>1 de 4</span></div>
+    <h2>Que nomes entram na sua música?</h2>
+    <div class="campo"><label for="nome">Digite um nome ou apelido</label>
+      <div class="addnome"><input type="text" id="nome" maxlength="120" autocomplete="off" enterkeyhint="done"><button class="btn claro">Incluir</button></div>
+      <small>Pode colocar até 8 pessoas: “Vó Lourdes”, “Téo”.</small>
+      <ul class="nomes" id="nomes"></ul></div>
+    <p class="erro" role="alert"></p><button type="button" class="btn largo grande" data-seguir>Começar minha música</button>
+    <p class="nota">Letra e trecho grátis. Você só paga se gostar.</p>
+  </form>
+
+  <form class="etapa" data-etapa="2" novalidate hidden>
+    <div class="passo"><span>2 de 4</span><button type="button" class="link" data-voltar>Voltar</button></div>
     <h2>Para quem é a música?</h2><p class="dica">Pode ser para uma pessoa ou para a casa toda.</p>
     <div class="opcoes" role="radiogroup" aria-label="Para quem é a música">
       <label><input type="radio" name="relacao" value="familia">Minha família toda</label>
@@ -121,17 +112,8 @@ E serviu como quem sabe disfarçar</p></div>
       <label><input type="radio" name="relacao" value="amigo">Amigo ou amiga</label>
       <label><input type="radio" name="relacao" value="memoria">Em memória de alguém</label>
     </div>
+    <div class="campo" style="margin-top:20px"><label for="de">Quem está dando o presente? (opcional)</label><input type="text" id="de" maxlength="60" autocomplete="name"></div>
     <p class="erro" role="alert"></p><div class="acoes"><button class="btn largo">Continuar</button></div>
-  </form>
-
-  <form class="etapa" data-etapa="2" novalidate hidden>
-    <div class="passo"><span>2 de 4</span><button type="button" class="link" data-voltar>Voltar</button></div>
-    <h2>Quais nomes precisam aparecer?</h2><p class="dica">Até 8. Escreva como vocês chamam: “Vó Lourdes”, “Téo”.</p>
-    <div class="campo"><label for="nome">Nome</label>
-      <div class="addnome"><input type="text" id="nome" maxlength="120" autocomplete="off" enterkeyhint="done"><button class="btn claro">Incluir</button></div>
-      <ul class="nomes" id="nomes"></ul></div>
-    <div class="campo"><label for="de">Quem está dando o presente? (opcional)</label><input type="text" id="de" maxlength="60" autocomplete="name"></div>
-    <p class="erro" role="alert"></p><div class="acoes"><button type="button" class="btn largo" data-seguir>Continuar</button></div>
   </form>
 
   <form class="etapa" data-etapa="3" novalidate hidden>
@@ -177,7 +159,7 @@ E serviu como quem sabe disfarçar</p></div>
   </form>
 
   <div class="etapa" data-etapa="previa" hidden>
-    <h2 id="previaT"></h2><p class="dica">Este é o trecho grátis, de 45 segundos. Comprando, você leva tudo o que está aqui, completo.</p>
+    <p class="rot">A sua música ficou pronta</p><h2 id="previaT"></h2><p class="dica" id="previaD">Gravamos a sua letra em duas versões. Ouça 45 segundos de cada uma, de graça. Comprando, você leva as duas completas.</p>
     <div id="versoes"></div>
     <div class="plano forte"><div class="cab"><span class="nomeKit">Kit Ceia</span><span>R$ 39,90</span></div>
       <ul><li>A música completa, em MP3</li><li>Vídeo com a letra, para passar na TV ou mandar no grupo</li><li>Cartão para imprimir, com QR code que toca a música</li></ul>
@@ -186,12 +168,25 @@ E serviu como quem sabe disfarçar</p></div>
       <ul><li>A música completa, em MP3</li></ul>
       <button type="button" class="btn claro largo" data-comprar="musica">Quero só a música</button></div>
     <p class="nota">Pix ou cartão, pela Ticto, que soma uma taxa de serviço de R$ 2,49. Você tem 7 dias para pedir o dinheiro de volta.</p>
-    <button type="button" class="link" data-novo>Fazer outra música</button>
-  </div>
+    <div class="outra"><p>Quer homenagear outra pessoa?</p><button type="button" class="btn claro largo" data-novo>Criar outra música do zero</button></div>
+    </div>
 
   <div class="etapa" data-etapa="falhou" hidden><h2>A música não ficou pronta</h2><p class="dica" id="falhaD">A gravação parou no meio. Sua letra está salva e nada foi cobrado.</p>
     <button type="button" class="btn largo" id="btnDeNovo">Tentar de novo</button><button type="button" class="link" data-novo>Começar outra</button></div>
-</div></div></section>
+</div></div>
+  </div>
+</div></header>
+
+<section class="exemplo"><div class="larg dois">
+  <figure><img src="/ceia.jpg" width="1440" height="960" loading="lazy" alt="Família reunida em volta da mesa de Natal no quintal, ouvindo uma música no celular"><figcaption>Imagem ilustrativa criada com IA.</figcaption></figure>
+  <div><h2>A sua história vira a letra</h2>
+    <p class="rot">Alguém conta</p><p class="contou">“No ano em que o peru queimou, Marcos pediu pizza e a Bia serviu na travessa de Natal como se nada tivesse acontecido.”</p>
+    <p class="rot" style="margin-top:22px">E a música canta</p><p class="estrofe">Teve o ano em que o peru queimou
+E o Marcos pediu pizza pro jantar
+A Bia pôs na travessa de Natal
+E serviu como quem sabe disfarçar</p>
+    <a class="btn" href="#criar" style="margin-top:26px">Criar a minha</a></div>
+</div></section>
 
 <section><div class="larg">
   <h2>Quanto custa</h2>
@@ -205,6 +200,7 @@ E serviu como quem sabe disfarçar</p></div>
 
 <section style="padding-top:0"><div class="larg">
   <h2>Antes de criar</h2>
+  <details><summary>Posso ouvir um exemplo antes?</summary><p>Esta foi feita por nós, para uma mãe chamada Tereza.</p><audio controls preload="none" src="/audio/tereza.mp3" style="margin-top:12px;max-width:420px"></audio></details>
   <details><summary>E se eu não gostar do trecho?</summary><p>Você não paga nada. E antes de a música ser cantada, dá para mudar a letra no próprio texto.</p></details>
   <details><summary>Quanto tempo demora?</summary><p>A letra sai em cerca de 20 segundos. O trecho fica pronto em alguns minutos. Depois que o pagamento é confirmado, a música completa chega por e-mail em minutos.</p></details>
   <details><summary>Quem canta?</summary><p>A voz e o arranjo são feitos por inteligência artificial, a partir da letra que você aprovou.</p></details>
@@ -213,7 +209,7 @@ E serviu como quem sabe disfarçar</p></div>
   <details><summary>E se eu me arrepender depois de pagar?</summary><p>Escreva para suportesuamusicaai@gmail.com em até 7 dias e devolvemos o valor inteiro.</p></details>
 </div></section>
 
-<section class="fim"><div class="estreito"><h2 id="fimT">Este ano, a família ouve o próprio nome na ceia</h2><a class="btn" href="#criar">Escrever a letra, grátis</a></div></section>
+<section class="fim"><div class="estreito"><h2 id="fimT">Este ano, a família ouve o próprio nome na ceia</h2><a class="btn" href="#criar">Criar minha música</a></div></section>
 
 <footer class="rodape"><div class="larg"><p>Sua Música AI. Atendimento: suportesuamusicaai@gmail.com</p><p><a href="/termos">Termos</a><a href="/privacidade">Privacidade</a><a href="/reembolso">Reembolso</a></p></div></footer>
 <script src="/base.js"></script>

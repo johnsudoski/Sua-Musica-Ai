@@ -5,27 +5,27 @@ const KIT = NATAL ? 'Kit Ceia' : 'Kit Presente';
 
 // Cada anúncio pode abrir a página já falando da pessoa certa: ?para=mae
 const CHAMADAS = {
-  mae: ['Sua mãe já tem perfume. Uma música com o nome dela, não.', 'Criar a música da minha mãe'],
-  pai: ['Seu pai vai ouvir o próprio nome na música', 'Criar a música do meu pai'],
-  avo: ['Uma música com o nome da vó e de todos os netos', 'Criar a música da vó'],
-  filho: ['Uma música com o nome do seu filho ou da sua filha', 'Criar a música'],
-  esposo: ['A história de vocês dois, em uma música', 'Criar a nossa música'],
-  memoria: ['Uma música para quem faz falta na mesa', 'Criar a homenagem'],
-  gospel: ['Antes da ceia, uma canção de gratidão com o nome de cada um', 'Criar a música da minha família'],
+  familia: 'Crie a música de Natal da sua família',
+  mae: 'Crie uma música com o nome da sua mãe',
+  pai: 'Crie uma música com o nome do seu pai',
+  avo: 'Crie uma música com o nome da vó e dos netos',
+  filho: 'Crie uma música com o nome do seu filho ou da sua filha',
+  esposo: 'Crie a música da história de vocês dois',
+  memoria: 'Crie uma música para quem faz falta na mesa',
+  gospel: 'Crie uma canção de gratidão com o nome da sua família',
 };
 const para = params.get('para');
 if (!NATAL) {
   $$('.so-natal').forEach(e => { e.hidden = true; });
   $$('.so-sempre').forEach(e => { e.hidden = false; });
-  $('#titulo').textContent = 'Uma música com o nome e a história de quem você ama';
-  $('#btnTopo').textContent = 'Criar a música';
+  $('#titulo').textContent = 'Crie uma música com o nome de quem você ama';
   $('#fimT').textContent = 'Uma história sua, cantada do começo ao fim';
   $('#lFalta').textContent = 'Um jeito ou uma mania da pessoa (opcional)';
   $('#exFalta').textContent = 'Uma frase que ela sempre diz, uma comida, um apelido.';
   $('#exLemb').textContent = 'Exemplo: toda sexta ela fazia bolinho de chuva e chamava a rua inteira.';
   $$('.nomeKit').forEach(e => { e.textContent = KIT; });
 }
-if (CHAMADAS[para] && (NATAL || para !== 'gospel')) { $('#titulo').textContent = CHAMADAS[para][0]; $('#btnTopo').textContent = CHAMADAS[para][1]; }
+if (CHAMADAS[para] && (NATAL || para !== 'familia')) $('#titulo').textContent = CHAMADAS[para];
 
 const UTM = {};
 ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].forEach(k => { const v = params.get(k); if (v) UTM[k] = v; });
@@ -49,19 +49,7 @@ const erro = m => { $(`[data-etapa="${atual}"] .erro`).textContent = m; };
 const salvar = () => guarda.por('rascunho', r);
 const espera = (t, d, rolar) => { $('#espT').textContent = t; $('#espD').textContent = d; mostrar('espera', rolar); };
 
-/* 1. para quem */
-$$('[name=relacao]').forEach(i => i.addEventListener('change', () => {
-  r.relacao = i.value;
-  if (!r.comecou) { r.comecou = 1; fbq('trackCustom', 'ComecouQuiz'); }
-  salvar();
-}));
-$('[data-etapa="1"]').addEventListener('submit', e => {
-  e.preventDefault();
-  if (!$('[name=relacao]:checked')) return erro('Escolha uma opção.');
-  mostrar(2);
-});
-
-/* 2. nomes */
+/* 1. nomes */
 function pintarNomes() {
   $('#nomes').replaceChildren(...r.nomes.map((n, i) => {
     const li = document.createElement('li'), b = document.createElement('button');
@@ -74,12 +62,22 @@ function incluir() {
   const novos = $('#nome').value.split(',').map(s => s.trim()).filter(Boolean);
   if (!novos.length) return;
   r.nomes = [...new Set([...r.nomes, ...novos])].slice(0, 8);
-  $('#nome').value = ''; salvar(); pintarNomes();
+  if (!r.comecou) { r.comecou = 1; fbq('trackCustom', 'ComecouQuiz'); }
+  $('#nome').value = ''; erro(''); salvar(); pintarNomes();
 }
-$('[data-etapa="2"]').addEventListener('submit', e => { e.preventDefault(); incluir(); $('#nome').focus(); });
+$('[data-etapa="1"]').addEventListener('submit', e => { e.preventDefault(); incluir(); $('#nome').focus(); });
 $('[data-seguir]').addEventListener('click', () => {
-  incluir(); r.de = $('#de').value.trim(); salvar();
-  if (!r.nomes.length) return erro('Inclua pelo menos um nome.');
+  incluir();
+  if (!r.nomes.length) { erro('Digite pelo menos um nome.'); return $('#nome').focus(); }
+  mostrar(2);
+});
+
+/* 2. para quem */
+$$('[name=relacao]').forEach(i => i.addEventListener('change', () => { r.relacao = i.value; salvar(); }));
+$('[data-etapa="2"]').addEventListener('submit', e => {
+  e.preventDefault();
+  if (!$('[name=relacao]:checked')) return erro('Escolha uma opção.');
+  r.de = $('#de').value.trim(); salvar();
   $('#tHist').textContent = r.nomes.length > 1 || r.relacao === 'memoria' ? 'Conte uma história de vocês' : `Conte uma história com ${r.nomes[0]}`;
   mostrar(3);
 });
@@ -166,6 +164,7 @@ $('#btnDeNovo').addEventListener('click', async () => {
 /* prévia e compra */
 function verPrevia(d) {
   $('#previaT').textContent = d.titulo;
+  if (d.versoes < 2) $('#previaD').textContent = 'Ouça 45 segundos de graça. Comprando, você leva a música completa.';
   $('#versoes').replaceChildren(...Array.from({ length: d.versoes }, (_, i) => {
     const v = document.createElement('div'), p = document.createElement('p'), a = document.createElement('audio');
     v.className = 'versao'; p.textContent = d.versoes > 1 ? `Versão ${i + 1}` : 'Trecho da música';
