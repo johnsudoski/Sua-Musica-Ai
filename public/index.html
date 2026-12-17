@@ -80,6 +80,12 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
 .filme{max-width:440px;width:100%;margin-inline:auto;scroll-margin-top:16px}
 .filme video{width:100%;height:auto;display:block;border-radius:18px;background:#8f1d17;box-shadow:0 14px 40px rgba(16,36,27,.25);cursor:pointer}
 .filme .btn{width:100%;margin-top:14px}
+.tela{position:relative}
+.play{position:absolute;inset:0;width:100%;border:0;border-radius:18px;background:linear-gradient(rgba(12,26,20,.1) 40%,rgba(12,26,20,.72));color:#fff;cursor:pointer;display:grid;place-items:center;font:700 20px/1.2 Figtree,sans-serif}
+.play span{width:96px;height:96px;border-radius:50%;background:var(--botao);border:4px solid #fff;display:grid;place-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);transition:transform .15s}
+.play span::before{content:"";margin-left:8px;border-left:30px solid #fff;border-block:19px solid transparent}
+.play:hover span{transform:scale(1.07)}
+.play b{position:absolute;bottom:24px;left:0;right:0;text-align:center}
 /* Natal */
 .topo{position:relative}
 .topo nav{position:relative;z-index:1}
@@ -112,7 +118,7 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
       <h1 id="titulo">Crie a música de Natal da sua família</h1>
       <p class="apoio" id="apoio">Você conta os nomes e uma história. A letra sai na hora, você muda o que quiser e ouve a música cantada.</p>
       <p class="prazo so-natal">Peça até 24/12, às 18h, para tocar na ceia.</p>
-      <a class="veja" href="#video">Ver como funciona em 30 segundos</a>
+      <a class="veja" href="#video" id="veja">Assistir ao vídeo de 2 minutos</a>
     </div>
     <div id="criar"><div class="painel" id="painel">
 
@@ -205,8 +211,9 @@ summary{font-weight:700;font-size:18px;cursor:pointer}details p{margin-top:10px;
 </div></header>
 
 <section class="exemplo"><div class="larg dois">
-  <div class="filme" id="video"><video id="filme" src="/como-funciona.mp4?v=2" poster="/como-funciona.jpg" width="720" height="960" muted loop playsinline preload="none" aria-label="Demonstração: a pessoa escreve os nomes, conta uma história, lê a letra e ouve a música"></video>
-    <button type="button" class="btn" id="btnSom">Ouvir com som</button></div>
+  <div class="filme" id="video"><div class="tela"><video id="filme" src="/vsl-natal.mp4" poster="/vsl-natal.jpg" width="600" height="800" playsinline preload="none"></video>
+    <button type="button" class="play" id="btnPlay"><span aria-hidden="true"></span><b id="playTxt">Assistir ao vídeo</b></button></div>
+    <a class="btn" href="#criar">Criar minha música</a></div>
   <div><h2>Veja uma música nascer</h2>
     <p class="rot">Alguém conta</p><p class="contou">“No ano em que o peru queimou, Marcos pediu pizza e a Bia serviu na travessa de Natal como se nada tivesse acontecido.”</p>
     <p class="rot" style="margin-top:22px">E a música canta</p><p class="estrofe">Teve o ano em que o peru queimou

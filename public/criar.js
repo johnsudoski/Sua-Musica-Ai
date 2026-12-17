@@ -217,26 +217,31 @@ $$('[data-novo]').forEach(b => b.addEventListener('click', () => {
   preencher(); mostrar(1);
 }));
 
-/* vídeo de demonstração: roda mudo quando aparece; com som, recomeça do início */
-const filme = $('#filme');
-let comSom = false;
-const botaoSom = () => { $('#btnSom').textContent = !comSom ? 'Ouvir com som' : filme.paused ? 'Continuar' : 'Pausar'; };
-const tocarFilme = () => filme.play().catch(() => {});
-$('#btnSom').addEventListener('click', () => {
-  if (!comSom) {
-    comSom = true; filme.muted = false; filme.loop = false; filme.currentTime = 0;
-    $$('audio').forEach(x => x.pause());
-    tocarFilme(); botaoSom(); fbq('trackCustom', 'VideoComSom');
-  } else if (filme.paused) tocarFilme(); else filme.pause();
+/* vídeo de vendas no Natal; depois do Natal, a demonstração da página */
+const filme = $('#filme'), btnPlay = $('#btnPlay');
+if (!NATAL) {
+  filme.src = '/como-funciona.mp4?v=2'; filme.poster = '/como-funciona.jpg';
+  $('#veja').textContent = 'Ver como funciona em 30 segundos'; $('#playTxt').textContent = 'Ver como funciona';
+}
+const marcosVistos = new Set();
+btnPlay.addEventListener('click', () => {
+  btnPlay.hidden = true; filme.controls = true;
+  filme.play().catch(() => { btnPlay.hidden = false; filme.controls = false; });
+  filme.focus();
+  if (!marcosVistos.has(0)) { marcosVistos.add(0); fbq('trackCustom', 'VideoPlay'); if (window.clarity) clarity('event', 'video_play'); }
 });
-filme.addEventListener('click', () => $('#btnSom').click());
-['play', 'pause'].forEach(e => filme.addEventListener(e, botaoSom));
-filme.addEventListener('ended', () => { comSom = false; filme.muted = true; filme.loop = true; botaoSom(); });
-document.addEventListener('play', e => { if (e.target.tagName === 'AUDIO') filme.pause(); }, true);
-new IntersectionObserver(([x]) => {
-  if (!x.isIntersecting) filme.pause();
-  else if (!comSom && !matchMedia('(prefers-reduced-motion:reduce)').matches) tocarFilme();
-}, { threshold: .35 }).observe(filme);
+filme.addEventListener('timeupdate', () => {
+  [25, 50, 75, 95].forEach(m => {
+    if (marcosVistos.has(m) || !filme.duration || filme.currentTime / filme.duration * 100 < m) return;
+    marcosVistos.add(m); fbq('trackCustom', 'VideoVisto', { parte: m }); if (window.clarity) clarity('event', 'video_' + m);
+  });
+});
+filme.addEventListener('ended', () => {
+  filme.controls = false; btnPlay.hidden = false; $('#playTxt').textContent = 'Ver de novo'; filme.currentTime = 0;
+});
+document.addEventListener('play', e => {
+  if (e.target === filme) $$('audio').forEach(x => x.pause()); else if (e.target.tagName === 'AUDIO') filme.pause();
+}, true);
 
 function preencher() {
   pintarNomes();
