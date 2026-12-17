@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const db = require('../services/db');
 const { generateFull } = require('../services/suno');
 const emailService = require('../services/email');
+const midia = require('../services/midia');
 
 const router = express.Router();
 
@@ -63,7 +64,6 @@ router.post('/generate', async (req, res) => {
     createdAt: new Date(),
     source: 'vip',
   };
-  global.pendingOrders.set(orderId, pendingOrder);
   db.saveOrder(pendingOrder);
 
   res.json({ success: true, orderId, message: 'Música em produção. Isso leva de 3 a 5 minutos.' });
@@ -72,17 +72,16 @@ router.post('/generate', async (req, res) => {
   let audioUrl, token;
   try {
     ({ audioUrl } = await generateFull(formData));
-    token = crypto.randomBytes(32).toString('hex');
-    global.downloadTokens.set(token, { orderId, audioUrl, expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000) });
+    token = await midia.guardar({ orderId, nome: nomeDestinatario, genero, url: audioUrl });
 
-    const order = global.pendingOrders.get(orderId);
+    const order = pendingOrder;
     order.status = 'complete';
     order.downloadToken = token;
     order.fullAudioUrl = audioUrl;
     db.saveOrder(order);
   } catch (err) {
     console.error(`[vip/generate] Erro ao gerar música (orderId ${orderId}):`, err.message);
-    const order = global.pendingOrders.get(orderId);
+    const order = pendingOrder;
     if (order) { order.status = 'error'; db.saveOrder(order); }
     return;
   }
@@ -91,7 +90,7 @@ router.post('/generate', async (req, res) => {
     await emailService.sendDownloadEmail({
       to: normalizedEmail,
       nomeDestinatario,
-      downloadUrl: `${process.env.APP_URL}/api/download/${token}`,
+      downloadUrl: `${(process.env.APP_URL || '').trim()}/api/download/${token}`,
       audioUrl,
       downloadToken: token,
     });

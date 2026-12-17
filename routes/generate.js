@@ -1,222 +1,107 @@
 /**
- * Rotas de geração de música via Suno API (apiframe.ai)
+ * Criação: história -> letra (grátis) -> aprovação -> música (prévia grátis).
+ *   POST /api/letra                  escreve a letra
+ *   POST /api/pedido/:id/ajustar     reescreve a letra com um pedido do cliente
+ *   POST /api/pedido/:id/cantar      gera a música com a letra aprovada
+ *   GET  /api/pedido/:id             situação do pedido
+ *   GET  /api/pedido/:id/previa/:n   trecho grátis (n = 1 ou 2)
  */
-
 const express = require('express');
 const crypto = require('crypto');
-const path = require('path');
-const fs = require('fs');
-const { startGeneration, checkJobStatus, generateFull } = require('../services/suno');
-const emailService = require('../services/email');
-const { trimToFile } = require('../services/trim');
-const db = require('../services/db');
-
-// Busca o pedido em memória; se não achar (ex: servidor reiniciou no meio do
-// processamento), tenta recuperar do Postgres antes de desistir.
-async function getOrderResilient(orderId) {
-  let order = global.pendingOrders.get(orderId);
-  if (order) return order;
-
-  const row = await db.getOrder(orderId).catch(() => null);
-  if (!row) return null;
-
-  order = db.orderRowToMemoryFormat(row);
-  global.pendingOrders.set(orderId, order);
-  console.warn(`[orders] Pedido ${orderId} recuperado do Postgres (não estava em memória)`);
-  return order;
-}
+const { escreverLetra, normaliza } = require('../services/lyrics');
+const p = require('../services/pedidos');
+const midia = require('../services/midia');
 
 const router = express.Router();
-const DOWNLOADS_DIR = path.join(__dirname, '..', 'downloads');
+const emailOk = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || '');
+const rota = f => (req, res) => f(req, res).catch(e => {
+  console.error(`[${req.method} ${req.path}]`, e.message);
+  if (!res.headersSent) res.status(500).json({ error: 'Não conseguimos agora. Sua história não foi perdida: tente de novo em instantes.' });
+});
 
-// ─── POST /api/generate-preview ───
-// Retorna jobId IMEDIATAMENTE (não bloqueia).
-// Frontend faz polling em GET /preview-status/:jobId
-router.post('/generate-preview', async (req, res) => {
-  const { nomeDestinatario, relacao, memoria, genero, voz, emailEntrega, fbp, fbc } = req.body;
+// Letras por conexão em 1 hora. Em memória basta: a letra é barata.
+const usoLetra = new Map();
+function muitasLetras(ip) {
+  const agora = Date.now();
+  const lista = (usoLetra.get(ip) || []).filter(t => agora - t < 3600e3);
+  if (usoLetra.size > 5000) usoLetra.clear();
+  if (lista.length >= Number(process.env.LIMITE_LETRAS_IP || 20)) return true;
+  usoLetra.set(ip, [...lista, agora]);
+  return false;
+}
 
-  if (!nomeDestinatario || !relacao || !memoria || !genero) {
-    return res.status(400).json({ error: 'Preencha todos os campos obrigatórios.' });
-  }
-  if (memoria.length < 20) {
-    return res.status(400).json({ error: 'Conte um pouco mais sobre a memória especial (mínimo 20 caracteres).' });
-  }
+router.post('/letra', rota(async (req, res) => {
+  const b = req.body || {};
+  const email = String(b.email || '').toLowerCase().trim();
+  const d = normaliza(b);
+  if (!d.nomes.length) return res.status(400).json({ error: 'Diga pelo menos um nome.' });
+  if (d.memoria.length < 20) return res.status(400).json({ error: 'Conte um pouco mais da história.' });
+  if (!emailOk(email)) return res.status(400).json({ error: 'Confira o e-mail.' });
+  if (muitasLetras(req.ip)) return res.status(429).json({ error: 'Muitas letras em pouco tempo. Espere alguns minutos.' });
+
+  const l = await escreverLetra(b);
+  if (l.recusa) return res.status(422).json({ error: 'Não podemos escrever essa letra. Conte a história de outro jeito.' });
 
   const orderId = crypto.randomUUID();
+  const form = { ...d, nomeDestinatario: d.nomes.join(', '), emailEntrega: email, fbp: b.fbp || undefined, fbc: b.fbc || undefined };
+  await p.q(`INSERT INTO orders (order_id, email, form_data, status, letra, titulo, ip_hash) VALUES ($1,$2,$3,'letra_pronta',$4,$5,$6)`,
+    [orderId, email, JSON.stringify(form), l.letra, l.titulo, p.hashIp(req.ip)]);
+  res.json({ orderId, titulo: l.titulo, letra: l.letra });
+}));
 
-  try {
-    const jobId = await startGeneration({ nomeDestinatario, relacao, memoria, genero, voz });
+router.post('/pedido/:id/ajustar', rota(async (req, res) => {
+  const ajuste = String(req.body?.ajuste || '').trim();
+  if (ajuste.length < 3) return res.status(400).json({ error: 'Diga o que quer mudar.' });
+  if (muitasLetras(req.ip)) return res.status(429).json({ error: 'Muitas letras em pouco tempo. Espere alguns minutos.' });
+  const [o] = await p.q(`UPDATE orders SET ajustes = ajustes + 1 WHERE order_id = $1 AND status = 'letra_pronta' AND ajustes < 4 RETURNING *`, [req.params.id]);
+  if (!o) return res.status(409).json({ error: 'Você já usou os ajustes automáticos. Edite o texto direto na letra.' });
+  const l = await escreverLetra(o.form_data, { ajuste, letraAnterior: req.body.letra || o.letra });
+  if (l.recusa) return res.status(422).json({ error: 'Não podemos fazer essa mudança.' });
+  await p.q('UPDATE orders SET letra = $2, titulo = $3, updated_at = now() WHERE order_id = $1', [o.order_id, l.letra, l.titulo]);
+  res.json({ titulo: l.titulo, letra: l.letra });
+}));
 
-    // Salva estado pendente com jobId
-    const pendingOrder = {
-      orderId,
-      jobId,
-      formData: { nomeDestinatario, relacao, memoria, genero, voz, emailEntrega, fbp: fbp || undefined, fbc: fbc || undefined },
-      emailEntrega: emailEntrega || undefined,
-      status: 'generating_preview',
-      createdAt: new Date(),
-    };
-    global.pendingOrders.set(orderId, pendingOrder);
-    db.saveOrder(pendingOrder); // backup no Postgres -- não bloqueia a resposta
+router.post('/pedido/:id/cantar', rota(async (req, res) => {
+  const o = await p.obter(req.params.id);
+  if (!o) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (!['letra_pronta', 'error'].includes(o.status)) return res.json({ status: o.status });
+  const letra = String(req.body?.letra || o.letra).replace(/\r/g, '').trim().slice(0, 3000);
+  if (letra.length < 100) return res.status(400).json({ error: 'A letra ficou curta demais para cantar.' });
+  const limite = await p.limiteAtingido({ email: o.email, ipHash: o.ip_hash });
+  if (limite) return res.status(429).json({ error: limite });
+  try { await p.cantar(o, letra); }
+  catch { return res.status(503).json({ error: 'A gravação está fora do ar neste momento. Sua letra está salva: volte por este mesmo aparelho e tente de novo.' }); }
+  res.json({ status: 'generating_preview' });
+}));
 
-    // Índice reverso jobId → orderId para o endpoint de polling
-    global.jobToOrder = global.jobToOrder || new Map();
-    global.jobToOrder.set(jobId, orderId);
+router.get('/pedido/:id', rota(async (req, res) => {
+  let o = await p.obter(req.params.id);
+  if (!o) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  o = await p.atualizar(o).catch(e => { console.warn('[pedido] consulta:', e.message); return o; });
+  const pago = !!o.pago_em;
+  res.set('Cache-Control', 'no-store').json({
+    status: o.status, titulo: o.titulo, letra: o.letra, nome: p.nomeDe(o.form_data), email: o.email,
+    ocasiao: o.form_data?.ocasiao, versoes: (o.faixas || []).length, pago, produto: o.produto,
+    entrega: pago && o.entregue_em ? o.download_token : null,
+  });
+}));
 
-    return res.json({ success: true, jobId, orderId });
+router.get('/pedido/:id/previa/:n', rota(async (req, res) => {
+  const o = await p.obter(req.params.id);
+  const f = o && await p.previa(o, req.params.n === '2' ? 1 : 0);
+  if (!f) return res.status(404).json({ error: 'Prévia não encontrada.' });
+  res.set('Cache-Control', 'private, max-age=3600').type('audio/mpeg').sendFile(f);
+}));
 
-  } catch (err) {
-    console.error('Erro ao iniciar preview:', err.message);
-    return res.status(500).json({
-      error: 'Não conseguimos iniciar a geração. Tente novamente em instantes.',
-    });
+// Reenvia o link para o e-mail da compra. Não mostra nada na tela, para ninguém
+// abrir a música dos outros só por saber o e-mail.
+router.post('/reenviar', rota(async (req, res) => {
+  const email = String(req.body?.email || '').toLowerCase().trim();
+  if (emailOk(email) && !muitasLetras(`r${req.ip}`)) {
+    const linhas = await p.q(`SELECT * FROM orders WHERE email = $1 AND status = 'complete' AND entregue_em IS NOT NULL ORDER BY entregue_em DESC LIMIT 5`, [email]);
+    for (const o of linhas) if (await midia.obter(o.download_token)) await require('../services/email').sendPedidoPronto({ to: email, nome: p.nomeDe(o.form_data), token: o.download_token, kit: o.produto === 'kit' });
   }
-});
-
-// ─── GET /api/preview-status/:jobId ───
-// Chamado pelo frontend a cada ~5 segundos.
-// Retorna: { status: 'generating'|'ready'|'error', previewUrl?, orderId? }
-router.get('/preview-status/:jobId', async (req, res) => {
-  const { jobId } = req.params;
-
-  global.jobToOrder = global.jobToOrder || new Map();
-  const orderId = global.jobToOrder.get(jobId);
-  if (!orderId) return res.status(404).json({ error: 'Job não encontrado.' });
-
-  const order = await getOrderResilient(orderId);
-  if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
-
-  // Já estava pronto (polling repetido)
-  if (order.status === 'preview_ready' && order.previewUrl) {
-    return res.json({ status: 'ready', previewUrl: order.previewUrl, orderId });
-  }
-
-  // Erro registrado anteriormente
-  if (order.status === 'error') {
-    return res.json({ status: 'error', message: 'Geração falhou. Tente novamente.' });
-  }
-
-  try {
-    const result = await checkJobStatus(jobId);
-
-    if (result.status === 'COMPLETED') {
-      order.lyrics = result.lyrics || null; // guarda letra para vídeo posterior
-      order.rawPreviewUrl = result.audioUrl; // NUNCA enviar ao navegador — só uso interno
-
-      // Corta a música em 40s no servidor. A URL completa do Suno jamais
-      // chega ao navegador — sem isso, qualquer um baixava a música inteira
-      // de graça direto do <audio src> ou da aba Network do navegador.
-      const previewPath = path.join(DOWNLOADS_DIR, `preview-${orderId}.mp3`);
-      try {
-        await trimToFile(result.audioUrl, previewPath, 40);
-      } catch (trimErr) {
-        console.error(`[preview-status] Falha ao cortar preview de ${orderId}:`, trimErr.message);
-        order.status = 'error';
-        return res.json({ status: 'error', message: 'Erro ao preparar o preview. Tente novamente.' });
-      }
-
-      order.previewFilePath = previewPath;
-      order.previewUrl = `/api/preview-audio/${orderId}`;
-      order.status = 'preview_ready';
-      db.saveOrder(order);
-      console.log(`[preview-status] Job ${jobId} pronto (preview cortado 40s) → orderId ${orderId}`);
-      return res.json({ status: 'ready', previewUrl: order.previewUrl, orderId });
-    }
-
-    if (result.status === 'FAILED') {
-      order.status = 'error';
-      db.saveOrder(order);
-      console.error(`[preview-status] Job ${jobId} falhou:`, result.error);
-      return res.json({ status: 'error', message: result.error });
-    }
-
-    // Ainda gerando — reporta progresso
-    return res.json({ status: 'generating', progress: result.progress || 0 });
-
-  } catch (err) {
-    console.error('[preview-status] Erro ao verificar job:', err.message);
-    return res.status(500).json({ error: 'Erro ao verificar status.' });
-  }
-});
-
-// ─── GET /api/preview-audio/:orderId ───
-// Serve o preview JÁ CORTADO EM 40s. É a única URL de áudio que o navegador
-// recebe antes da compra — a URL completa (order.rawPreviewUrl) nunca sai do servidor.
-router.get('/preview-audio/:orderId', async (req, res) => {
-  const order = await getOrderResilient(req.params.orderId);
-  if (!order?.previewFilePath || !fs.existsSync(order.previewFilePath)) {
-    return res.status(404).json({ error: 'Preview não encontrado.' });
-  }
-  res.setHeader('Content-Type', 'audio/mpeg');
-  res.setHeader('Cache-Control', 'no-store');
-  fs.createReadStream(order.previewFilePath).pipe(res);
-});
-
-// ─── POST /api/generate-full (chamado após webhook de pagamento confirmado do MP3) ───
-// Nota: a compra do produto "Vídeo com Homenagem" NÃO passa mais por aqui --
-// é tratada por handleVideoPurchase() em routes/webhook.js, que gera a música
-// e entrega os dados pro serviço separado "Vídeo Homenagem" montar o vídeo real.
-router.post('/generate-full', async (req, res) => {
-  const { orderId } = req.body;
-
-  const order = await getOrderResilient(orderId);
-  if (!order) {
-    return res.status(404).json({ error: 'Pedido não encontrado.' });
-  }
-
-  if (order.status === 'complete') {
-    return res.json({ success: true, message: 'Música já gerada.', downloadToken: order.downloadToken });
-  }
-
-  order.status = 'generating_full';
-  db.saveOrder(order);
-
-  // Email: prioriza o do webhook Ticto (comprador); fallback para formulário
-  const { emailEntrega: emailFromWebhook } = req.body;
-  const emailForDelivery = emailFromWebhook || order.formData?.emailEntrega;
-  if (emailForDelivery) order.emailEntrega = emailForDelivery; // persiste para delivery-status
-
-  let audioUrl, token;
-  try {
-    ({ audioUrl } = await generateFull(order.formData));
-
-    token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    global.downloadTokens.set(token, { orderId, audioUrl, expiresAt });
-
-    order.status        = 'complete';
-    order.downloadToken = token;
-    order.fullAudioUrl  = audioUrl;
-    db.saveOrder(order);
-  } catch (err) {
-    // Falha de verdade -- a música não existe. Isso sim é 'error'.
-    console.error('Erro ao gerar música completa:', err.message);
-    order.status = 'error';
-    db.saveOrder(order);
-    return res.status(500).json({ error: 'Erro ao gerar música completa.' });
-  }
-
-  // A música já existe e está salva (status='complete') -- uma falha aqui
-  // embaixo é só de NOTIFICAÇÃO, nunca deve reverter o pedido pra 'error'
-  // (isso já aconteceu de verdade: cliente pagou, música ficou pronta, o
-  // envio do email falhou e o pedido inteiro ficou marcado como erro).
-  if (emailForDelivery) {
-    try {
-      await emailService.sendDownloadEmail({
-        to: emailForDelivery,
-        nomeDestinatario: order.formData.nomeDestinatario,
-        downloadUrl: `${process.env.APP_URL}/api/download/${token}`,
-        audioUrl,
-        downloadToken: token,
-      });
-    } catch (emailErr) {
-      console.error(`generate-full: música pronta (orderId ${orderId}) mas falha ao enviar email:`, emailErr.message);
-    }
-  } else {
-    console.warn(`generate-full: orderId ${orderId} sem email para entrega — pulando envio`);
-  }
-
-  return res.json({ success: true, downloadToken: token, message: 'Música completa gerada e email enviado!' });
-});
+  res.json({ ok: true });
+}));
 
 module.exports = router;

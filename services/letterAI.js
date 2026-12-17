@@ -5,7 +5,19 @@
  * explícito (nunca inventa texto localmente nem falha silenciosamente).
  */
 
-const axios = require('axios');
+const { getClient } = require('./lyrics');
+
+async function perguntar(prompt, rotulo) {
+  const res = await getClient().messages.create({
+    model: process.env.CARTA_MODEL || 'claude-sonnet-5-5',
+    max_tokens: 12000,
+    output_config: { effort: 'low' },
+    messages: [{ role: 'user', content: prompt }],
+  });
+  const text = res.content.find(b => b.type === 'text')?.text;
+  if (!text || res.stop_reason !== 'end_turn') throw new Error(`Resposta da IA incompleta (${rotulo}: ${res.stop_reason})`);
+  return text;
+}
 
 const RELACAO_TEXTO = {
   namorado: 'namorado(a)',
@@ -40,25 +52,7 @@ Regras:
 - Termine com uma despedida carinhosa, sem assinatura (quem recebe já sabe quem enviou)
 - Não use markdown, apenas texto corrido com parágrafos separados por linha em branco`;
 
-  const res = await axios.post(
-    'https://api.anthropic.com/v1/messages',
-    {
-      model: 'claude-sonnet-4-5-20250929',
-      max_tokens: 700,
-      messages: [{ role: 'user', content: prompt }],
-    },
-    {
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      timeout: 30000,
-    }
-  );
-
-  const text = res.data?.content?.[0]?.text;
-  if (!text) throw new Error('Resposta da IA sem texto');
+  const text = await perguntar(prompt, 'carta');
   return text.trim();
 }
 
@@ -111,25 +105,7 @@ Regras:
 
 Responda em formato JSON puro, um array de 12 objetos, cada um com "tema" (copie o texto exato do tema da lista acima) e "texto" (a carta). Não escreva nada antes ou depois do JSON.`;
 
-  const res = await axios.post(
-    'https://api.anthropic.com/v1/messages',
-    {
-      model: 'claude-sonnet-4-5-20250929',
-      max_tokens: 3000,
-      messages: [{ role: 'user', content: prompt }],
-    },
-    {
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      timeout: 60000,
-    }
-  );
-
-  const text = res.data?.content?.[0]?.text;
-  if (!text) throw new Error('Resposta da IA sem texto (kit de cartas)');
+  const text = await perguntar(prompt, 'carta');
 
   // A IA às vezes envolve o JSON em ```json ... ``` apesar da instrução -- limpa antes de parsear.
   const cleaned = text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
@@ -171,20 +147,7 @@ Regras:
 - Não invente fatos além da memória fornecida
 - Sem markdown, texto corrido com títulos simples tipo "Música 1: [tema]" antes de cada parágrafo`;
 
-  const res = await axios.post(
-    'https://api.anthropic.com/v1/messages',
-    {
-      model: 'claude-sonnet-4-5-20250929',
-      max_tokens: 1200,
-      messages: [{ role: 'user', content: prompt }],
-    },
-    {
-      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      timeout: 45000,
-    }
-  );
-  const text = res.data?.content?.[0]?.text;
-  if (!text) throw new Error('Resposta da IA sem texto (behind the scenes)');
+  const text = await perguntar(prompt, 'carta');
   return text.trim();
 }
 

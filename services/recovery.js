@@ -9,6 +9,7 @@
 
 const db = require('./db');
 const emailService = require('./email');
+const { nomeDe } = require('./pedidos');
 
 const MIN_HOURS = Number(process.env.RECOVERY_EMAIL_DELAY_HOURS || 2);
 const MAX_DAYS = Number(process.env.RECOVERY_EMAIL_MAX_DAYS || 3);
@@ -21,7 +22,8 @@ async function runAbandonedPreviewRecovery() {
 
   for (const order of abandoned) {
     const email = order.email || order.form_data?.emailEntrega;
-    const nomeDestinatario = order.form_data?.nomeDestinatario;
+    const nomeDestinatario = order.form_data?.nomeDestinatario && nomeDe(order.form_data);
+    const natal = order.form_data?.ocasiao === 'natal' && Date.now() < Date.parse('2026-12-24T18:00:00-03:00');
 
     // Sem nome ou email utilizável -- não tem como montar o email, marca como
     // tratado pra não ficar tentando pra sempre no mesmo registro quebrado.
@@ -31,9 +33,9 @@ async function runAbandonedPreviewRecovery() {
     }
 
     try {
-      await emailService.sendAbandonedPreviewEmail({ to: email, nomeDestinatario, orderId: order.order_id });
+      await emailService.sendAbandonedPreviewEmail({ to: email, nomeDestinatario, orderId: order.order_id, natal });
       await db.markRecoveryEmailSent(order.order_id);
-      console.log(`[recovery] Lembrete enviado para ${email} (orderId ${order.order_id})`);
+      console.log(`[recovery] Lembrete enviado (orderId ${order.order_id})`);
     } catch (err) {
       // Não marca como enviado -- tenta de novo no próximo ciclo.
       console.error(`[recovery] Falha ao enviar lembrete (orderId ${order.order_id}):`, err.message);

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sua música está pronta</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/base.css">
+<style>main{padding:34px 0 60px}h1{font-size:clamp(32px,8vw,46px);margin:34px 0 8px}h2{font-size:25px;margin:40px 0 12px}.faixa{padding:18px 0;border-top:1px solid var(--linha)}.faixa p{font-weight:700;margin-bottom:10px}.faixa .btn{margin-top:12px}video{width:100%;max-width:320px;border-radius:14px;background:#000;display:block}.ac{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}pre{font:400 18px/1.65 Figtree,sans-serif;white-space:pre-wrap;margin:0}</style></head>
+<body><main class="estreito"><a class="marca" href="/">Sua Música AI</a>
+<h1 id="t">Abrindo sua música</h1><p id="s"></p><div id="c" hidden>
+<div id="faixas" style="margin-top:24px"></div>
+<section id="vid" hidden><h2>Vídeo com a letra</h2><video id="v" controls playsinline preload="metadata"></video><div class="ac"><a class="btn" id="bv">Baixar vídeo</a></div></section>
+<section id="car" hidden><h2>Cartão com QR code</h2><p>Imprima, dobre e deixe na mesa. Quem aponta a câmera ouve a música.</p><div class="ac"><a class="btn" id="bc">Abrir cartão para imprimir</a></div></section>
+<section><h2>Mandar para alguém</h2><p>Este link abre uma página com a música e a letra.</p><div class="ac"><a class="btn claro" id="bw" target="_blank" rel="noopener">Enviar no WhatsApp</a><button class="btn claro" id="bl">Copiar link</button></div></section>
+<section><h2>Letra</h2><pre id="l"></pre></section>
+<p style="margin-top:36px">Teste o som na caixa antes da hora de mostrar. Problema com algum arquivo? Escreva para suportesuamusicaai@gmail.com</p></div></main>
+<script src="/base.js"></script><script>
+const t = params.get('t') || '';
+api('/api/presente/' + encodeURIComponent(t)).then(d => {
+  const a = d.arquivos;
+  $('#t').textContent = d.titulo || 'Sua música'; $('#s').textContent = `Para ${d.nome}. Estes arquivos ficam aqui por 1 ano.`;
+  [a.musica, a.musica2].filter(Boolean).forEach((k, i, l) => {
+    const f = document.createElement('div'); f.className = 'faixa';
+    f.innerHTML = `<p>${l.length > 1 ? 'Versão ' + (i + 1) : 'Música completa'}</p><audio controls preload="${i ? 'none' : 'metadata'}" src="/api/listen/${k}"></audio><a class="btn" href="/api/download/${k}">Baixar MP3</a>`;
+    $('#faixas').append(f);
+  });
+  if (a.video) { $('#vid').hidden = false; $('#v').src = '/api/listen/' + a.video; $('#bv').href = '/api/download/' + a.video; $('#car').hidden = false; $('#bc').href = '/cartao?t=' + t; }
+  $('#l').textContent = (d.letra || '').replace(/^\[.*\]\n?/gm, '');
+  $('#bw').href = 'https://wa.me/?text=' + encodeURIComponent(`Fizeram uma música para ${d.nome}. Ouve aqui: ${d.link}`);
+  $('#bl').onclick = async () => { await navigator.clipboard.writeText(d.link).catch(() => prompt('Copie o link:', d.link)); $('#bl').textContent = 'Link copiado'; };
+  $('#c').hidden = false;
+  const p = guarda.ler('pedido'); if (p) api('/api/pedido/' + p).then(o => o.entrega === t && marcarCompra(p, o.produto)).catch(() => {});
+}).catch(x => { $('#t').textContent = x.http === 404 ? 'Este link não existe mais' : 'Não abriu agora'; $('#s').textContent = x.http === 404 ? 'Confira o link do e-mail ou escreva para suportesuamusicaai@gmail.com' : x.message; });
+</script></body></html>

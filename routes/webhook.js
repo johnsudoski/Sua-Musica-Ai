@@ -1,290 +1,232 @@
 /**
- * Webhooks de pagamento
- *  POST /api/webhook/kiwify  → Kiwify
- *  POST /api/webhook/ticto   → Ticto (ativo)
+ * Webhook da Ticto (Postback 2.0): POST /api/webhook/ticto
+ *
+ * 1. confere o token que vem no corpo;
+ * 2. grava o evento (a Ticto repete avisos: a chave única impede entrega dupla);
+ * 3. responde na hora e processa depois. O que falhar é refeito sozinho.
  */
 
 const express = require('express');
 const crypto = require('crypto');
-const axios = require('axios');
 const db = require('../services/db');
+const pedidos = require('../services/pedidos');
+const midia = require('../services/midia');
 const { generateFull, generateInstrumental } = require('../services/suno');
 const { generateLoveLetterSet, generateBehindTheScenes } = require('../services/letterAI');
 const { generateImage } = require('../services/imageGen');
 const emailService = require('../services/email');
 const { sendPurchaseEvent } = require('../services/metaCapi');
 
-// ─── Upsell Álbum: os 4 capítulos extras além do que já foi comprado ───
-const ALBUM_TEMAS_EXTRA = [
-  { tema: 'O primeiro beijo e o primeiro "eu te amo"', genero: 'romantico' },
-  { tema: 'O momento mais difícil que superaram juntos', genero: 'mpb' },
-  { tema: 'Por que essa pessoa é amada dessa forma', genero: 'pop' },
-  { tema: 'O futuro que vocês vão construir juntos', genero: 'pagode' },
-];
-
 const router = express.Router();
+const { q, avisarDono } = pedidos;
+const appUrl = () => (process.env.APP_URL || '').trim().replace(/\/$/, '');
 
-// ─── IDs dos produtos (checkouts Ticto) ───
-const PRODUCT_IDS = {
-  mp3:   process.env.TICTO_MP3_PRODUCT   || 'OD11F0BEB',
-  video: process.env.TICTO_VIDEO_PRODUCT || 'OD8AA1433',
-  pack3: process.env.TICTO_PACK3_PRODUCT || 'O2B7D2FC2',
-  carta: process.env.TICTO_CARTA_PRODUCT || '', // ainda não existe -- criar produto na Ticto e setar essa env var
-  // Order bumps (comprados junto com mp3/video/pack3 no mesmo checkout)
-  bump_instrumental: process.env.TICTO_BUMP_INSTRUMENTAL_PRODUCT || 'O56FD8D3A',
-  bump_cartas:        process.env.TICTO_BUMP_CARTAS_PRODUCT        || 'OD7EA6425',
-  bump_playlist:       process.env.TICTO_BUMP_PLAYLIST_PRODUCT      || 'O4E87373F',
-  // Upsells (página separada pós-compra, checkout próprio)
-  upsell_album: process.env.TICTO_UPSELL_ALBUM_PRODUCT || 'OC73D4E60',
-  upsell_vip:    process.env.TICTO_UPSELL_VIP_PRODUCT    || 'OC2127151',
+// Código da oferta na Ticto -> o que entregar.
+const OFERTAS = {
+  [process.env.TICTO_MP3_PRODUCT || 'OD11F0BEB']: 'mp3',
+  [process.env.TICTO_VIDEO_PRODUCT || 'OD8AA1433']: 'video', // Kit: música + vídeo com a letra + cartão
+  [process.env.TICTO_PACK3_PRODUCT || 'O2B7D2FC2']: 'pack3',
+  [process.env.TICTO_BUMP_INSTRUMENTAL_PRODUCT || 'O56FD8D3A']: 'bump_instrumental',
+  [process.env.TICTO_BUMP_CARTAS_PRODUCT || 'OD7EA6425']: 'bump_cartas',
+  [process.env.TICTO_BUMP_PLAYLIST_PRODUCT || 'O4E87373F']: 'bump_playlist',
+  [process.env.TICTO_UPSELL_ALBUM_PRODUCT || 'OC73D4E60']: 'upsell_album',
+  [process.env.TICTO_UPSELL_VIP_PRODUCT || 'OC2127151']: 'upsell_vip',
+  ...(process.env.TICTO_CARTA_PRODUCT ? { [process.env.TICTO_CARTA_PRODUCT]: 'carta' } : {}),
 };
 
-// ─── Valores dos produtos (pra reportar ao Meta via Conversions API) ───
-const PRODUCT_VALUES = {
-  mp3:   19.90,
-  video: 39.90,
-  pack3: 39.90,
-  carta: Number(process.env.CARTA_PRICE || 14.90),
-  bump_instrumental: 14.90,
-  bump_cartas:        19.90,
-  bump_playlist:       7.90,
-  upsell_album: 49.90,
-  upsell_vip:    69.90,
+const PAGO = ['authorized', 'approved', 'paid', 'completed'];
+const DEVOLVIDO = ['refunded', 'chargeback', 'chargedback'];
+
+const ALBUM_TEMAS = {
+  casal: [
+    { tema: 'O primeiro beijo e o primeiro "eu te amo"', genero: 'romantico' },
+    { tema: 'O momento mais difícil que superaram juntos', genero: 'mpb' },
+    { tema: 'Por que essa pessoa é amada dessa forma', genero: 'pop' },
+    { tema: 'O futuro que vocês vão construir juntos', genero: 'pagode' },
+  ],
+  familia: [
+    { tema: 'As lembranças da casa e da infância', genero: 'mpb' },
+    { tema: 'O momento mais difícil que a família atravessou unida', genero: 'gospel' },
+    { tema: 'O que cada um aprendeu com essa pessoa', genero: 'sertanejo' },
+    { tema: 'O que ainda vem pela frente, juntos', genero: 'pagode' },
+  ],
 };
 
-// ─── Detecta qual produto foi comprado pelo payload Ticto ───
-function detectProductType(payload) {
-  const offerId = payload?.sale?.offer_id || payload?.order?.offer_id || payload?.offer_id || '';
-
-  if (PRODUCT_IDS.carta && offerId === PRODUCT_IDS.carta) return 'carta';
-  if (offerId === PRODUCT_IDS.bump_instrumental) return 'bump_instrumental';
-  if (offerId === PRODUCT_IDS.bump_cartas)        return 'bump_cartas';
-  if (offerId === PRODUCT_IDS.bump_playlist)       return 'bump_playlist';
-  if (offerId === PRODUCT_IDS.upsell_album) return 'upsell_album';
-  if (offerId === PRODUCT_IDS.upsell_vip)    return 'upsell_vip';
-  if (offerId === PRODUCT_IDS.pack3) return 'pack3';
-  if (offerId === PRODUCT_IDS.video) return 'video';
-  if (offerId === PRODUCT_IDS.mp3)   return 'mp3';
-
-  // Fallback por preço, só quando o offer_id não bate com nenhum conhecido.
-  // ATENÇÃO: video e pack3 custam os dois R$39,90 -- preço sozinho não
-  // distingue entre eles. Esse fallback só é confiável pro mp3 (R$19,90);
-  // pra video/pack3 dependemos do offer_id bater corretamente.
-  const price = Number(payload?.sale?.price || payload?.order?.price || payload?.price || 0);
-  if (price > 0 && price < 1000) return 'bump_playlist'; // R$7,90
-  if (price >= 1000 && price < 1700) return 'bump_instrumental'; // R$14,90
-  if (price >= 1700 && price < 2500) return 'bump_cartas'; // R$19,90 (ambíguo com carta se CARTA_PRICE for igual)
-  if (price >= 3500) return 'pack3'; // R$35+ (ambíguo com video, ver nota acima)
-  if (price >= 2500) return 'video'; // R$25-34 (só cai aqui se price < 35, não deveria acontecer pro video real)
-  return 'mp3';
+function igual(a, b) {
+  const h = v => crypto.createHash('sha256').update(String(v)).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
 }
 
-// ─── POST /api/webhook/kiwify ───
-router.post('/kiwify', async (req, res) => {
-  const secret = process.env.KIWIFY_WEBHOOK_SECRET;
+/** Traduz o corpo da Ticto para o que interessa aqui. */
+function ler(p) {
+  const limpo = v => (v && v !== 'Não Informado' ? String(v) : undefined);
+  const tel = p.customer?.phone;
+  return {
+    status: String(p.status || p.order?.status || '').toLowerCase(),
+    hash: limpo(p.order?.hash) || limpo(p.transaction?.hash),
+    oferta: limpo(p.item?.offer_code) || limpo(p.offer?.code),
+    valor: Number(p.order?.paid_amount || p.item?.amount || 0),
+    email: String(p.customer?.email || '').toLowerCase().trim(),
+    telefone: tel?.number ? `${tel.ddi || ''}${tel.ddd || ''}${tel.number}` : undefined,
+    pedido: limpo(p.tracking?.utm_campaign) || limpo(p.query_params?.utm_campaign),
+  };
+}
 
-  // Validação de assinatura (segurança)
-  if (secret) {
-    const signature = req.headers['x-kiwify-signature'] || req.headers['x-signature'];
-    const rawBody = req.body; // express.raw() aplicado na rota /api/webhook
-    const expectedSig = crypto
-      .createHmac('sha256', secret)
-      .update(rawBody)
-      .digest('hex');
-
-    if (signature !== expectedSig) {
-      console.warn('Webhook Kiwify: assinatura inválida');
-      return res.status(401).json({ error: 'Invalid signature' });
-    }
-  }
-
-  let payload;
-  try {
-    payload = JSON.parse(req.body.toString());
-  } catch {
-    return res.status(400).json({ error: 'Invalid JSON' });
-  }
-
-  const { event, data } = payload;
-
-  // Só processa pagamentos aprovados
-  if (event !== 'order.approved' && event !== 'order.paid') {
-    return res.json({ received: true, action: 'ignored', event });
-  }
-
-  const { id: kiwifyOrderId, customer, metadata } = data || {};
-  const orderId = metadata?.order_id || metadata?.orderId;
-
-  console.log(`Kiwify webhook: ${event} | kiwifyOrderId: ${kiwifyOrderId} | orderId: ${orderId}`);
-
-  if (!orderId) {
-    // Tentativa alternativa: busca por email
-    const email = customer?.email;
-    if (email) {
-      const found = findOrderByEmail(email);
-      if (found) {
-        triggerFullGeneration(found.orderId);
-        return res.json({ received: true });
-      }
-    }
-    console.warn('Webhook: orderId não encontrado no metadata');
-    return res.json({ received: true, warning: 'orderId not found' });
-  }
-
-  triggerFullGeneration(orderId);
-  res.json({ received: true });
-});
-
-// ─── POST /api/webhook/ticto ───
-// Ticto envia JSON com UTM params no corpo. Passa orderId (ou request_id, no
-// caso do Vídeo Homenagem) via ?utm_campaign=... na URL de checkout.
 router.post('/ticto', async (req, res) => {
-  // Validação do token Ticto (enviado no header Authorization: Bearer TOKEN ou x-ticto-token)
-  const tictoToken = process.env.TICTO_WEBHOOK_TOKEN;
-  if (tictoToken) {
-    const authHeader = req.headers['authorization'] || '';
-    const headerToken = req.headers['x-ticto-token'] || req.headers['x-webhook-token'] || '';
-    const receivedToken = authHeader.replace('Bearer ', '').trim() || headerToken.trim();
-    if (receivedToken && receivedToken !== tictoToken) {
-      console.warn('Ticto webhook: token inválido — requisição rejeitada');
-      return res.status(401).json({ error: 'Invalid token' });
-    }
-  }
+  let p = req.body;
+  if (Buffer.isBuffer(p)) { try { p = JSON.parse(p.toString()); } catch { return res.status(400).json({ error: 'JSON inválido' }); } }
+  if (!p || typeof p !== 'object') return res.status(400).json({ error: 'JSON inválido' });
 
-  // Ticto pode enviar body como raw buffer ou JSON já parsed
-  let payload = req.body;
-  if (Buffer.isBuffer(payload)) {
-    try { payload = JSON.parse(payload.toString()); } catch { return res.status(400).json({ error: 'Invalid JSON' }); }
-  }
-
-  const status = payload?.sale?.status || payload?.order?.status || payload?.status || '';
-  const isPaid = ['approved', 'paid', 'complete', 'completed', 'authorized'].includes(String(status).toLowerCase());
-
-  const email = payload?.customer?.email;
-
-  // Ticto v2 manda os UTMs dentro de payload.tracking.utm_campaign -- e quando
-  // não tem valor, manda a STRING LITERAL "Não Informado" (não null/undefined).
-  // O código antigo só olhava payload.utm_campaign / sale.utm_campaign /
-  // order.utm_campaign, que nunca existiram -- por isso campaignId sempre
-  // chegava undefined e o pedido só era localizado via e-mail.
-  const rawCampaignId = payload?.tracking?.utm_campaign
-    || payload?.utm_campaign
-    || payload?.sale?.utm_campaign
-    || payload?.order?.utm_campaign;
-  const campaignId = (rawCampaignId && rawCampaignId !== 'Não Informado') ? rawCampaignId : undefined;
-
-  // Telefone vem em payload.customer.phone.{ddi,ddd,number} -- capturamos em
-  // TODO evento (pago ou nao), pra ter fila de recuperacao de PIX pendente
-  // com telefone pronto, sem depender de export manual do painel da Ticto.
-  const phoneObj = payload?.customer?.phone;
-  const phone = (phoneObj?.ddi && phoneObj?.number)
-    ? `${phoneObj.ddi}${phoneObj.ddd || ''}${phoneObj.number}`
-    : undefined;
-
-  if (phone || campaignId) {
-    db.updateOrderContact(campaignId, email, { phone, checkoutStatus: status }).catch(() => {});
-  }
-
-  if (!isPaid) {
-    console.log(`Ticto webhook: status=${status} | email=${email} | telefone=${phone ? 'capturado' : 'nao'} — ignorado`);
-    return res.json({ received: true, action: 'ignored', status });
-  }
-
-  const productType = detectProductType(payload);
-
-  console.log(`Ticto webhook: PAGO | email=${email} | campaignId=${campaignId} | produto=${productType}`);
-
-  // Responde rápido pra Ticto; processamento continua em background.
-  res.json({ received: true });
-
-  const saleValue = PRODUCT_VALUES[productType] || PRODUCT_VALUES.mp3;
-
-  // Reporta a compra real pro Meta via Conversions API (o navegador nunca vê
-  // essa conversão, já que o pagamento acontece na página da Ticto). Busca
-  // fbp/fbc capturados no site (armazenados no form_data do pedido) pra
-  // melhorar o match quality -- só com email o Meta recebe o evento mas
-  // não necessariamente consegue linkar ao clique que originou a venda.
-  const { fbp, fbc } = await getOrderFbData(campaignId, email);
-  sendPurchaseEvent({
-    email,
-    value: saleValue,
-    eventId: campaignId ? `${campaignId}-purchase` : undefined,
-    fbp,
-    fbc,
-  }).catch(() => {}); // sendPurchaseEvent já trata os próprios erros internamente
-
-  // Registra a venda pra ter uma fonte de verdade de receita (painel financeiro)
-  db.recordSale({ productType, valueCents: Math.round(saleValue * 100), email, campaignId }).catch(() => {});
-
+  const esperado = (process.env.TICTO_WEBHOOK_TOKEN || '').trim();
+  const recebido = String(p.token || req.headers['x-ticto-token'] || (req.headers.authorization || '').replace(/^Bearer /i, '')).trim();
+  const ok = !!esperado && !!recebido && igual(recebido, esperado);
+  const e = ler(p);
+  const { token: _segredo, ...semToken } = p;
   try {
-    if (productType === 'pack3') {
-      await handlePack3Purchase(email);
-    } else if (productType === 'video') {
-      await handleVideoPurchase(campaignId, email);
-    } else if (productType === 'carta') {
-      // campaignId aqui carrega o letterId (setado como utm_campaign no link de checkout da carta.html)
-      await handleCartaPurchase(campaignId, email);
-    } else if (productType === 'bump_instrumental') {
-      await handleBumpInstrumental(campaignId, email);
-    } else if (productType === 'bump_cartas') {
-      await handleBumpCartas(campaignId, email);
-    } else if (productType === 'bump_playlist') {
-      await handleBumpPlaylist(campaignId, email);
-    } else if (productType === 'upsell_album') {
-      await handleUpsellAlbumPurchase(campaignId, email);
-    } else if (productType === 'upsell_vip') {
-      await handleUpsellVipPurchase(campaignId, email);
-    } else if (campaignId) {
-      triggerFullGeneration(campaignId, email, productType);
-    } else if (email) {
-      const found = await findOrderByEmail(email);
-      if (found) {
-        triggerFullGeneration(found.orderId, email, productType);
-      } else {
-        console.warn('Ticto webhook: pedido não encontrado para email', email);
+    if (!ok) {
+      // Guarda sem entregar: se for só o token trocado no painel, nenhuma venda se perde.
+      const [r] = await q(`SELECT count(*)::int AS n FROM webhook_eventos WHERE status = 'token_invalido' AND criado_em > now() - interval '1 day'`);
+      if (r.n < 200) {
+        await q(`INSERT INTO webhook_eventos (chave, status, payload, processado_em) VALUES ($1,'token_invalido',$2, now()) ON CONFLICT DO NOTHING`,
+          [`invalido|${e.hash || crypto.randomUUID()}|${e.oferta}|${e.status}`, JSON.stringify(semToken)]);
+        if (PAGO.includes(e.status)) avisarDono('Venda recusada: token da Ticto não confere', 'Chegou um aviso de pagamento com token diferente do TICTO_WEBHOOK_TOKEN. Confira o token no painel da Ticto. O aviso ficou guardado e nada foi entregue.');
       }
-    } else {
-      console.warn('Ticto webhook: sem orderId nem email para identificar pedido', JSON.stringify(payload));
+      return res.status(401).json({ error: 'token inválido' });
     }
+    // Sem hash não dá para saber se é repetição: usa o corpo inteiro como chave.
+    const id = e.hash || crypto.createHash('sha256').update(JSON.stringify(semToken)).digest('hex');
+    const [novo] = await q(`INSERT INTO webhook_eventos (chave, status, payload) VALUES ($1,$2,$3) ON CONFLICT (chave) DO NOTHING RETURNING id`,
+      [`${id}|${e.oferta}|${e.status}`, e.status, JSON.stringify(semToken)]);
+    res.json({ received: true, repetido: !novo });
+    if (novo) processar(novo.id);
   } catch (err) {
-    console.error('Ticto webhook: erro ao processar pagamento:', err.message);
+    // Sem gravar não confirma: a Ticto tenta de novo.
+    console.error('[ticto] não gravou o evento:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'tente novamente' });
   }
 });
+
+const MAX_TENTATIVAS = 6;
+
+async function processar(id) {
+  // Reserva por 15 min para duas rodadas não entregarem ao mesmo tempo.
+  const [ev] = await q(`UPDATE webhook_eventos SET tentativas = tentativas + 1, proxima_em = now() + interval '15 minutes'
+    WHERE id = $1 AND processado_em IS NULL AND proxima_em <= now() AND tentativas < ${MAX_TENTATIVAS} RETURNING *`, [id]).catch(() => []);
+  if (!ev) return;
+  const e = ler(ev.payload);
+  try {
+    if (PAGO.includes(e.status)) await pago(e, ev);
+    else if (DEVOLVIDO.includes(e.status)) await devolvido(e);
+    else await db.updateOrderContact(e.pedido, e.email, { phone: e.telefone, checkoutStatus: e.status });
+    await q('UPDATE webhook_eventos SET processado_em = now(), erro = NULL WHERE id = $1', [id]);
+  } catch (err) {
+    console.error(`[ticto] evento ${id} falhou (tentativa ${ev.tentativas}): ${err.message}`);
+    await q(`UPDATE webhook_eventos SET erro = $2, proxima_em = now() + make_interval(mins => $3) WHERE id = $1`, [id, err.message.slice(0, 500), 2 ** ev.tentativas]).catch(() => {});
+    if (PAGO.includes(e.status)) avisarDono(ev.tentativas >= MAX_TENTATIVAS ? 'Venda paga NÃO entregue: precisa de você' : 'Venda paga com entrega atrasada', `Evento ${id}, oferta ${e.oferta}, tentativa ${ev.tentativas} de ${MAX_TENTATIVAS}. Erro: ${err.message}`);
+  }
+}
+
+/** Chamado de tempos em tempos pelo servidor: refaz o que ficou pendente. */
+async function reprocessarPendentes() {
+  const rows = await q(`SELECT id FROM webhook_eventos WHERE processado_em IS NULL AND proxima_em <= now() AND tentativas < ${MAX_TENTATIVAS} ORDER BY id LIMIT 5`);
+  for (const r of rows) await processar(r.id);
+}
+
+async function localizar(e) {
+  const o = await pedidos.obter(e.pedido);
+  if (o) return o;
+  const [r] = await q(`SELECT * FROM orders WHERE email = $1 AND status IN ('preview_ready','generating_preview') ORDER BY created_at DESC LIMIT 1`, [e.email]);
+  return r || null;
+}
+
+async function pago(e, ev) {
+  let produto = OFERTAS[e.oferta];
+  if (!produto) {
+    // Oferta nova no painel: se aponta para um pedido, decide pelo valor pago.
+    if (!(await pedidos.obter(e.pedido)) || e.valor < 1400) throw new Error(`oferta ${e.oferta} desconhecida`);
+    produto = e.valor >= 3000 ? 'video' : 'mp3';
+    avisarDono('Oferta nova da Ticto sem cadastro', `A oferta ${e.oferta} não está na lista do sistema. Tratei como "${produto}" pelo valor pago.`);
+  }
+  const o = ['mp3', 'video'].includes(produto) ? await localizar(e) : await pedidos.obter(e.pedido);
+  await db.updateOrderContact(o?.order_id || e.pedido, e.email, { phone: e.telefone, checkoutStatus: e.status });
+
+  if (ev.tentativas === 1) {
+    await db.recordSale({ productType: produto, valueCents: e.valor, email: e.email, campaignId: o?.order_id || e.pedido, hash: e.hash });
+    sendPurchaseEvent({ email: e.email, phone: e.telefone, value: e.valor / 100, eventId: o && ['mp3', 'video'].includes(produto) ? `${o.order_id}-purchase` : `${e.hash}-${e.oferta}`, fbp: o?.form_data?.fbp, fbc: o?.form_data?.fbc });
+  }
+
+  if (produto === 'mp3' || produto === 'video') {
+    if (o) return pedidos.entregar(o.order_id, { email: e.email, produto: produto === 'video' ? 'kit' : 'musica' });
+    if (produto === 'video' && e.pedido && await db.getVideoRequestByRequestId(e.pedido)) return handleVideoPurchase(e.pedido, e.email);
+    throw new Error(`pagamento sem pedido correspondente (utm_campaign: ${e.pedido || 'vazio'})`);
+  }
+  const extras = {
+    pack3: () => handlePack3Purchase(e.email),
+    carta: () => handleCartaPurchase(e.pedido, e.email),
+    bump_instrumental: () => handleBumpInstrumental(e.pedido, e.email),
+    bump_cartas: () => handleBumpCartas(e.pedido, e.email),
+    bump_playlist: () => handleBumpPlaylist(e.pedido, e.email),
+    upsell_album: () => handleUpsellAlbumPurchase(e.pedido, e.email),
+    upsell_vip: () => handleUpsellVipPurchase(e.pedido, e.email),
+  };
+  return extras[produto]();
+}
+
+async function devolvido(e) {
+  const produto = OFERTAS[e.oferta] || (e.valor >= 1400 ? 'mp3' : null);
+  await db.refundSale({ hash: e.hash, productType: produto });
+  const [o] = e.pedido ? await q('SELECT * FROM orders WHERE order_id = $1', [e.pedido]) : await q('SELECT * FROM orders WHERE email = $1 AND pago_em IS NOT NULL ORDER BY pago_em DESC LIMIT 1', [e.email]);
+  if ((produto === 'mp3' || produto === 'video') && o) {
+    await midia.revogar(o.order_id);
+    await q(`UPDATE orders SET status = 'reembolsado', pago_em = NULL, checkout_status = $2, updated_at = now() WHERE order_id = $1`, [o.order_id, e.status]);
+  }
+  if (produto === 'upsell_album' && o) await midia.revogar(`${o.order_id}-album-%`);
+  if (produto === 'bump_instrumental' && o) await midia.revogar(`${o.order_id}-instrumental`);
+  if (produto === 'pack3') await q('UPDATE credits SET balance = GREATEST(balance - 3, 0), updated_at = now() WHERE email = $1', [e.email]);
+  if (produto === 'upsell_vip') await q('UPDATE vip_access SET vip_until = now(), updated_at = now() WHERE email = $1', [e.email]);
+  avisarDono(e.status === 'refunded' ? 'Reembolso' : 'Chargeback', `Oferta ${produto || e.oferta}. O acesso foi retirado.`);
+}
+
+/** Salva uma música extra uma vez só; numa nova tentativa reaproveita a que já existe. */
+async function extra(chave, dados, gerar) {
+  const [pronta] = await midia.doPedido(chave);
+  if (pronta) return pronta.token;
+  const { audioUrl } = await gerar();
+  return midia.guardar({ orderId: chave, ...dados, url: audioUrl });
+}
 
 // ─── Order Bump: Áudio-Mensagem Personalizada (versão instrumental) ───
 async function handleBumpInstrumental(orderId, email) {
-  if (!orderId) { console.warn('Bump Instrumental: sem orderId (utm_campaign) — não é possível localizar a música'); return; }
+  if (!orderId) throw new Error('Bump Instrumental: sem orderId (utm_campaign) — não é possível localizar a música');
   const row = await db.getOrder(orderId).catch(() => null);
-  if (!row?.form_data) { console.warn(`Bump Instrumental: pedido ${orderId} não encontrado`); return; }
+  if (!row?.form_data) throw new Error(`Bump Instrumental: pedido ${orderId} não encontrado`);
 
   const emailTo = (email || row.email || '').toLowerCase().trim();
-  if (!emailTo) { console.warn(`Bump Instrumental: sem email para orderId ${orderId}`); return; }
+  if (!emailTo) throw new Error(`Bump Instrumental: sem email para orderId ${orderId}`);
 
   try {
-    const { audioUrl } = await generateInstrumental(row.form_data);
-    const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    global.downloadTokens.set(token, { orderId: `${orderId}-instrumental`, audioUrl, expiresAt });
+    const token = await extra(`${orderId}-instrumental`, { nome: row.form_data.nomeDestinatario, genero: row.form_data.genero }, () => generateInstrumental(row.form_data));
 
     await emailService.sendBumpInstrumentalEmail({
       to: emailTo,
       nomeDestinatario: row.form_data.nomeDestinatario,
-      downloadUrl: `${process.env.APP_URL}/api/download/${token}`,
+      downloadUrl: `${appUrl()}/api/download/${token}`,
     });
     console.log(`Bump Instrumental: entregue para ${emailTo} (orderId ${orderId})`);
   } catch (err) {
     console.error(`Bump Instrumental: falha ao gerar/entregar para orderId ${orderId}:`, err.message);
+    throw err;
   }
 }
 
 // ─── Order Bump: Kit 12 Cartas de Amor (uma por mês/ocasião) ───
 async function handleBumpCartas(orderId, email) {
-  if (!orderId) { console.warn('Bump Cartas: sem orderId (utm_campaign) — não é possível localizar a história'); return; }
+  if (!orderId) throw new Error('Bump Cartas: sem orderId (utm_campaign) — não é possível localizar a história');
   const row = await db.getOrder(orderId).catch(() => null);
-  if (!row?.form_data) { console.warn(`Bump Cartas: pedido ${orderId} não encontrado`); return; }
+  if (!row?.form_data) throw new Error(`Bump Cartas: pedido ${orderId} não encontrado`);
 
   const emailTo = (email || row.email || '').toLowerCase().trim();
-  if (!emailTo) { console.warn(`Bump Cartas: sem email para orderId ${orderId}`); return; }
+  if (!emailTo) throw new Error(`Bump Cartas: sem email para orderId ${orderId}`);
 
   try {
     const letters = await generateLoveLetterSet({
@@ -296,6 +238,7 @@ async function handleBumpCartas(orderId, email) {
     console.log(`Bump Cartas: entregue para ${emailTo} (orderId ${orderId})`);
   } catch (err) {
     console.error(`Bump Cartas: falha ao gerar/entregar para orderId ${orderId}:`, err.message);
+    throw err;
   }
 }
 
@@ -304,39 +247,35 @@ async function handleBumpCartas(orderId, email) {
 // desenhado pra 1 música só, compilar 5 num vídeo de 15min precisa de infra
 // que ainda não existe. Entrega real: 4 músicas + os 3 bônus gerados de verdade.
 async function handleUpsellAlbumPurchase(orderId, email) {
-  if (!orderId) { console.warn('Upsell Álbum: sem orderId (utm_campaign) — não é possível localizar a história'); return; }
+  if (!orderId) throw new Error('Upsell Álbum: sem orderId (utm_campaign) — não é possível localizar a história');
   const row = await db.getOrder(orderId).catch(() => null);
-  if (!row?.form_data) { console.warn(`Upsell Álbum: pedido ${orderId} não encontrado`); return; }
+  if (!row?.form_data) throw new Error(`Upsell Álbum: pedido ${orderId} não encontrado`);
 
   const emailTo = (email || row.email || '').toLowerCase().trim();
-  if (!emailTo) { console.warn(`Upsell Álbum: sem email para orderId ${orderId}`); return; }
+  if (!emailTo) throw new Error(`Upsell Álbum: sem email para orderId ${orderId}`);
 
   const nomeDestinatario = row.form_data.nomeDestinatario;
   const songs = [];
-  // URLs brutas (não os tokens de download, que expiram em 48h e vivem só em
-  // memória) -- é o que o serviço de vídeo precisa pra montar o vídeo
-  // compilation, que pode rodar bem depois desse prazo.
-  const rawTracks = [];
-  if (row.full_audio_url) {
-    rawTracks.push({ tema: 'A música que já é sua', audioUrl: row.full_audio_url });
-  }
+  const temas = ['namorado', 'esposo'].includes(row.form_data.relacao) ? ALBUM_TEMAS.casal : ALBUM_TEMAS.familia;
+  let falhou = null;
 
-  for (const t of ALBUM_TEMAS_EXTRA) {
+  for (const t of temas) {
     try {
       const formDataVariant = {
         ...row.form_data,
         memoria: `${row.form_data.memoria} (foco desta música: ${t.tema})`,
         genero: t.genero,
       };
-      const { audioUrl } = await generateFull(formDataVariant);
-      const token = crypto.randomBytes(32).toString('hex');
-      global.downloadTokens.set(token, { orderId: `${orderId}-album-${songs.length}`, audioUrl, expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000) });
-      songs.push({ tema: t.tema, downloadUrl: `${process.env.APP_URL}/api/download/${token}` });
-      rawTracks.push({ tema: t.tema, audioUrl });
+      const token = await extra(`${orderId}-album-${temas.indexOf(t)}`, { nome: nomeDestinatario, genero: t.genero }, () => generateFull(formDataVariant));
+      songs.push({ tema: t.tema, downloadUrl: `${appUrl()}/api/download/${token}` });
     } catch (err) {
+      falhou = err;
       console.error(`Upsell Álbum: falha ao gerar música do tema "${t.tema}" (orderId ${orderId}):`, err.message);
     }
   }
+
+  // Faltou música: tenta de novo mais tarde (as prontas ficam guardadas).
+  if (falhou) throw new Error(`álbum incompleto: ${falhou.message}`);
 
   let coverUrl = null, timelineUrl = null, behindTheScenes = null;
   try {
@@ -356,35 +295,16 @@ async function handleUpsellAlbumPurchase(orderId, email) {
       nomeDestinatario,
       relacao: row.form_data.relacao,
       memoria: row.form_data.memoria,
-      temas: ['A música original que você já recebeu', ...ALBUM_TEMAS_EXTRA.map(t => t.tema)],
+      temas: ['A música original que você já recebeu', ...temas.map(t => t.tema)],
     });
   } catch (err) { console.error(`Upsell Álbum: falha ao gerar behind the scenes (orderId ${orderId}):`, err.message); }
-
-  // Vídeo Compilation (bônus prometido na página): delega pro serviço de
-  // vídeo, que renderiza via Creatomate de forma assíncrona -- pode levar
-  // alguns minutos, então roda em paralelo e avisa o cliente por email
-  // quando ficar pronto, sem bloquear a entrega principal (músicas + capa +
-  // behind the scenes) se essa etapa falhar.
-  if (process.env.VIDEO_SERVICE_URL && coverUrl && rawTracks.length >= 2) {
-    try {
-      await axios.post(
-        `${process.env.VIDEO_SERVICE_URL}/api/album-compilation`,
-        { requestId: `${orderId}-album-compilation`, email: emailTo, nomeDestinatario, tracks: rawTracks, coverUrl },
-        { timeout: 15000 }
-      );
-      console.log(`Upsell Álbum: vídeo compilation enfileirado no serviço de vídeo (orderId ${orderId})`);
-    } catch (err) {
-      console.error(`Upsell Álbum: falha ao enfileirar vídeo compilation (orderId ${orderId}):`, err.message);
-    }
-  } else {
-    console.warn(`Upsell Álbum: vídeo compilation NÃO enfileirado (orderId ${orderId}) -- VIDEO_SERVICE_URL=${!!process.env.VIDEO_SERVICE_URL} coverUrl=${!!coverUrl} faixas=${rawTracks.length}`);
-  }
 
   try {
     await emailService.sendUpsellAlbumEmail({ to: emailTo, nomeDestinatario, songs, coverUrl, timelineUrl, behindTheScenes });
     console.log(`Upsell Álbum: entregue para ${emailTo} (orderId ${orderId}, ${songs.length}/4 músicas extras geradas)`);
   } catch (err) {
     console.error(`Upsell Álbum: falha ao enviar email final (orderId ${orderId}):`, err.message);
+    throw err;
   }
 }
 
@@ -392,24 +312,25 @@ async function handleUpsellAlbumPurchase(orderId, email) {
 async function handleUpsellVipPurchase(orderId, email) {
   const row = orderId ? await db.getOrder(orderId).catch(() => null) : null;
   const emailTo = (email || row?.email || '').toLowerCase().trim();
-  if (!emailTo) { console.warn(`Upsell VIP: sem email para orderId ${orderId}`); return; }
+  if (!emailTo) throw new Error(`Upsell VIP: sem email para orderId ${orderId}`);
 
   try {
     const vipUntil = await db.grantVipAccess(emailTo, 365);
-    const vipUrl = `${process.env.APP_URL || 'https://suamusicaai.com.br'}/vip.html`;
+    const vipUrl = `${appUrl()}/vip.html`;
     await emailService.sendUpsellVipEmail({ to: emailTo, vipUntil, vipUrl });
     console.log(`Upsell VIP: acesso concedido para ${emailTo} até ${vipUntil}`);
   } catch (err) {
     console.error(`Upsell VIP: falha ao conceder acesso para ${emailTo}:`, err.message);
+    throw err;
   }
 }
 
 // ─── Order Bump: Playlist Romântica Curada (curadoria fixa por gênero, sem geração dinâmica) ───
 async function handleBumpPlaylist(orderId, email) {
-  if (!orderId) { console.warn('Bump Playlist: sem orderId (utm_campaign)'); return; }
+  if (!orderId) throw new Error('Bump Playlist: sem orderId (utm_campaign)');
   const row = await db.getOrder(orderId).catch(() => null);
   const emailTo = (email || row?.email || '').toLowerCase().trim();
-  if (!emailTo) { console.warn(`Bump Playlist: sem email para orderId ${orderId}`); return; }
+  if (!emailTo) throw new Error(`Bump Playlist: sem email para orderId ${orderId}`);
 
   const genero = row?.form_data?.genero || 'romantico';
   try {
@@ -417,19 +338,18 @@ async function handleBumpPlaylist(orderId, email) {
     console.log(`Bump Playlist: entregue para ${emailTo} (orderId ${orderId}, gênero ${genero})`);
   } catch (err) {
     console.error(`Bump Playlist: falha ao entregar para orderId ${orderId}:`, err.message);
+    throw err;
   }
 }
 
 // ─── Carta de Amor: desbloqueia o texto completo (já foi gerado no preview) ───
 async function handleCartaPurchase(letterId, email) {
   if (!letterId) {
-    console.warn('Carta: sem letterId (utm_campaign) — não é possível desbloquear');
-    return;
+    throw new Error('Carta: sem letterId (utm_campaign) — não é possível desbloquear');
   }
   const letter = await db.markLetterPaid(letterId, email);
   if (!letter) {
-    console.warn(`Carta: letterId ${letterId} não encontrado`);
-    return;
+    throw new Error(`Carta: letterId ${letterId} não encontrado`);
   }
   console.log(`Carta: desbloqueada para ${email} (letterId ${letterId})`);
 }
@@ -437,8 +357,7 @@ async function handleCartaPurchase(letterId, email) {
 // ─── Pacote 3 Músicas: concede créditos (a criação acontece na página de créditos) ───
 async function handlePack3Purchase(email) {
   if (!email) {
-    console.warn('Pack3: sem email no payload — não é possível conceder créditos');
-    return;
+    throw new Error('Pack3: sem email no payload — não é possível conceder créditos');
   }
   const normalized = email.toLowerCase().trim();
   const balance = await db.grantCredits(normalized, 3);
@@ -458,13 +377,11 @@ async function handlePack3Purchase(email) {
 // do vídeo em si é feita pelo serviço separado "Vídeo Homenagem" ───
 async function handleVideoPurchase(requestId, email) {
   if (!requestId) {
-    console.warn('Vídeo Homenagem: sem request_id (utm_campaign) — não é possível localizar o pedido');
-    return;
+    throw new Error('Vídeo Homenagem: sem request_id (utm_campaign) — não é possível localizar o pedido');
   }
   const videoRequest = await db.getVideoRequestByRequestId(requestId);
   if (!videoRequest) {
-    console.warn(`Vídeo Homenagem: request_id ${requestId} não encontrado em video_requests`);
-    return;
+    throw new Error(`Vídeo Homenagem: request_id ${requestId} não encontrado em video_requests`);
   }
 
   console.log(`Vídeo Homenagem: gerando música para request_id ${requestId}...`);
@@ -473,49 +390,6 @@ async function handleVideoPurchase(requestId, email) {
   console.log(`Vídeo Homenagem: música pronta para request_id ${requestId} — aguardando montagem do vídeo`);
 }
 
-// Busca fbp/fbc capturados no site (gravados no form_data do pedido em
-// generate-preview) pra anexar no evento Purchase do Conversions API.
-async function getOrderFbData(campaignId, email) {
-  try {
-    if (campaignId) {
-      const row = await db.getOrder(campaignId);
-      if (row?.form_data) return { fbp: row.form_data.fbp, fbc: row.form_data.fbc };
-    }
-    if (email) {
-      const row = await db.getOrderByEmail(email);
-      if (row?.form_data) return { fbp: row.form_data.fbp, fbc: row.form_data.fbc };
-    }
-  } catch (err) {
-    console.warn('[webhook] Não foi possível recuperar fbp/fbc do pedido:', err.message);
-  }
-  return {};
-}
-
-async function findOrderByEmail(email) {
-  const normalized = (email || '').toLowerCase().trim();
-  for (const [, order] of global.pendingOrders) {
-    const orderEmail = (order.formData?.emailEntrega || order.emailEntrega || '').toLowerCase().trim();
-    if (orderEmail === normalized && order.status === 'preview_ready') {
-      return order;
-    }
-  }
-  // Não achou em memória (ex: servidor reiniciou entre o preview e o pagamento) --
-  // tenta recuperar do backup no Postgres antes de desistir.
-  const row = await db.getOrderByEmail(normalized, 'preview_ready').catch(() => null);
-  if (row) {
-    const recovered = db.orderRowToMemoryFormat(row);
-    global.pendingOrders.set(recovered.orderId, recovered);
-    console.warn(`[orders] Pedido de ${normalized} recuperado do Postgres (não estava em memória)`);
-    return recovered;
-  }
-  return null;
-}
-
-function triggerFullGeneration(orderId, emailEntrega, productType = 'mp3') {
-  // Chama assincronamente (não bloqueia resposta do webhook)
-  axios.post(`${process.env.APP_URL || 'http://localhost:3000'}/api/generate-full`, { orderId, emailEntrega, productType })
-    .then(r => console.log(`Geração completa iniciada para ${orderId} [${productType}]:`, r.data.message))
-    .catch(e => console.error(`Erro ao iniciar geração completa para ${orderId}:`, e.message));
-}
-
 module.exports = router;
+module.exports.reprocessarPendentes = reprocessarPendentes;
+module.exports.processar = processar;

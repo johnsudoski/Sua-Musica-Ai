@@ -5,10 +5,10 @@
  * Rotas:
  *   GET  /health                → health check
  *   GET  /api/config            → config pública (checkout URL)
- *   POST /api/generate-preview  → gera preview 30s via Suno API
- *   POST /api/webhook/kiwify    → recebe pagamento confirmado
- *   GET  /api/download/:token   → serve MP3 para download seguro
- *   POST /api/generate-full     → gera música completa (chamado interno)
+ *   POST /api/letra             → escreve a letra (grátis)
+ *   POST /api/pedido/:id/cantar → gera a música e libera a prévia
+ *   POST /api/webhook/ticto     → pagamento, reembolso e carrinho
+ *   GET  /api/download/:token   → serve o arquivo comprado
  */
 
 require('dotenv').config();
@@ -21,7 +21,6 @@ const crypto = require('crypto');
 const generateRoutes = require('./routes/generate');
 const webhookRoutes = require('./routes/webhook');
 const downloadRoutes = require('./routes/download');
-const deliveryRoutes = require('./routes/delivery');
 const creditsRoutes = require('./routes/credits');
 const adminRoutes = require('./routes/admin');
 const lettersRoutes = require('./routes/letters');
@@ -39,9 +38,8 @@ app.use(cors({
   methods: ['GET', 'POST'],
 }));
 
-// Webhook do Kiwify precisa do body raw para validação de assinatura
-app.use('/api/webhook', express.raw({ type: 'application/json' }));
-app.use(express.json());
+app.set('trust proxy', 1); // IP real do visitante atrás do Railway
+app.use(express.json({ limit: '200kb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // ─── Servir frontend estático ───
@@ -55,33 +53,8 @@ app.use(express.static(frontendPath));
 const downloadsDir = path.join(__dirname, 'downloads');
 if (!fs.existsSync(downloadsDir)) fs.mkdirSync(downloadsDir, { recursive: true });
 
-// ─── Armazenamento em memória (produção: usar Redis/DB) ───
-// pendingOrders: { orderId → { formData, previewUrl, status, downloadToken } }
-global.pendingOrders = new Map();
-global.downloadTokens = new Map(); // token → { orderId, expiresAt, filePath }
-
 // ─── Rotas da API ───
 app.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
-
-// ─── Teste de email (só em produção com token) ───
-app.get('/api/test-email', async (req, res) => {
-  const token = req.query.token;
-  if (token !== process.env.TICTO_WEBHOOK_TOKEN) {
-    return res.status(401).json({ error: 'Não autorizado' });
-  }
-  try {
-    const { sendDownloadEmail } = require('./services/email');
-    await sendDownloadEmail({
-      to: process.env.GMAIL_USER,
-      nomeDestinatario: 'Maria',
-      downloadUrl: 'https://sua-musica-ai-production.up.railway.app/health',
-      audioUrl: '',
-    });
-    res.json({ ok: true, mensagem: `Email de teste enviado para ${process.env.GMAIL_USER}` });
-  } catch (err) {
-    res.status(500).json({ erro: err.message });
-  }
-});
 
 app.get('/api/config', (req, res) => {
   res.json({
@@ -108,9 +81,17 @@ app.get('/api/stats/live', async (req, res) => {
 app.use('/api', generateRoutes);
 app.use('/api/webhook', webhookRoutes);
 app.use('/api', downloadRoutes);
-app.use('/api', deliveryRoutes);
 app.use('/api/credits', creditsRoutes);
 app.use('/api/admin', adminRoutes);
+// A carta é escrita antes do pagamento: limite simples por conexão.
+const cartas = new Map();
+app.post('/api/letters/generate', (req, res, next) => {
+  const l = (cartas.get(req.ip) || []).filter(t => Date.now() - t < 3600e3);
+  if (cartas.size > 5000) cartas.clear();
+  if (l.length >= 6) return res.status(429).json({ error: 'Muitas cartas em pouco tempo. Espere alguns minutos.' });
+  cartas.set(req.ip, [...l, Date.now()]);
+  next();
+});
 app.use('/api/letters', lettersRoutes);
 app.use('/api/reviews', reviewsRoutes);
 app.use('/api/vip', vipRoutes);
@@ -119,6 +100,11 @@ app.use('/api/vip', vipRoutes);
 app.get('/obrigado', (req, res) => {
   res.sendFile(path.join(frontendPath, 'obrigado.html'));
 });
+
+// ─── Entrega (quem comprou) e presente (quem recebe pelo QR) ───
+app.get('/entrega', (req, res) => res.sendFile(path.join(frontendPath, 'entrega.html')));
+app.get('/presente', (req, res) => res.sendFile(path.join(frontendPath, 'presente.html')));
+app.get('/cartao', (req, res) => res.sendFile(path.join(frontendPath, 'cartao.html')));
 
 // ─── Páginas legais ───
 app.get('/termos', (req, res) => res.sendFile(path.join(frontendPath, 'termos.html')));
@@ -166,14 +152,22 @@ initSchemaWithRetry();
 app.listen(PORT, () => {
   console.log(`\n🎵 SuaMúsicaAI rodando em http://localhost:${PORT}`);
   console.log(`   Ambiente: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`   Suno API: ${process.env.APIFRAME_API_KEY ? '✓ configurada' : '✗ faltando APIFRAME_API_KEY'}`);
-  console.log(`   Kiwify:   ${process.env.KIWIFY_WEBHOOK_SECRET ? '✓ configurado' : '✗ faltando KIWIFY_WEBHOOK_SECRET'}\n`);
+  console.log(`   Gerador:  ${require('./services/musica').ordem().join(' → ') || '✗ nenhuma chave configurada'}`);
 });
 
 // ─── Recuperação de preview abandonado ───
 // Roda em intervalo fixo (não é cron externo, é o próprio processo que já
 // fica de pé o tempo todo). Primeira varredura logo após o boot, depois
 // repete a cada 30 minutos.
+// ─── Tarefas de fundo ───
+const { reprocessarPendentes } = require('./routes/webhook');
+const midia = require('./services/midia');
+const { atualizarTodas } = require('./services/pedidos');
+const rodar = (nome, f) => f().catch(err => console.error(`[${nome}]`, err.message));
+setInterval(() => rodar('webhook', reprocessarPendentes), 60 * 1000);
+setInterval(() => rodar('previa', atualizarTodas), 45 * 1000);
+setInterval(() => rodar('midia', midia.copiarPendentes), 5 * 60 * 1000);
+
 const RECOVERY_INTERVAL_MS = 30 * 60 * 1000;
 setTimeout(() => {
   runAbandonedPreviewRecovery().catch(err => console.error('[recovery] erro na varredura inicial:', err.message));

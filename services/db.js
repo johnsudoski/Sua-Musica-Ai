@@ -119,6 +119,47 @@ async function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales(created_at);
     CREATE INDEX IF NOT EXISTS idx_sales_product_type ON sales(product_type);
+
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS letra TEXT;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS titulo TEXT;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS faixas JSONB;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS ajustes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS ip_hash TEXT;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS musica_iniciada_em TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS produto TEXT;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS pago_em TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS entregue_em TIMESTAMPTZ;
+    CREATE INDEX IF NOT EXISTS idx_orders_musica ON orders(musica_iniciada_em);
+
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS hash TEXT;
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS reembolsada_em TIMESTAMPTZ;
+
+    CREATE TABLE IF NOT EXISTS midias (
+      token TEXT PRIMARY KEY,
+      order_id TEXT,
+      nome TEXT,
+      genero TEXT,
+      tipo TEXT NOT NULL DEFAULT 'musica',
+      url TEXT,
+      dados BYTEA,
+      revogado BOOLEAN NOT NULL DEFAULT false,
+      criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expira_em TIMESTAMPTZ NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_midias_order ON midias(order_id);
+
+    CREATE TABLE IF NOT EXISTS webhook_eventos (
+      id SERIAL PRIMARY KEY,
+      chave TEXT UNIQUE NOT NULL,
+      status TEXT,
+      payload JSONB NOT NULL,
+      tentativas INTEGER NOT NULL DEFAULT 0,
+      proxima_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+      erro TEXT,
+      processado_em TIMESTAMPTZ,
+      criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_webhook_pendente ON webhook_eventos(processado_em, criado_em);
   `);
 }
 
@@ -453,11 +494,16 @@ function orderRowToMemoryFormat(row) {
 // ─── Vendas (fonte de verdade de receita -- gravado toda vez que a Ticto
 // confirma pagamento, independente do produto) ───
 
-async function recordSale({ productType, valueCents, email, campaignId }) {
+async function refundSale({ hash, productType }) {
+  if (!hash) return;
+  await pool.query(`UPDATE sales SET reembolsada_em = now() WHERE hash = $1 AND ($2::text IS NULL OR product_type = $2)`, [hash, productType]);
+}
+
+async function recordSale({ productType, valueCents, email, campaignId, hash }) {
   try {
     await pool.query(
-      `INSERT INTO sales (product_type, value_cents, email, campaign_id) VALUES ($1,$2,$3,$4)`,
-      [productType, valueCents, (email || '').toLowerCase().trim() || null, campaignId || null]
+      `INSERT INTO sales (product_type, value_cents, email, campaign_id, hash) VALUES ($1,$2,$3,$4,$5)`,
+      [productType, valueCents, (email || '').toLowerCase().trim() || null, campaignId || null, hash || null]
     );
   } catch (err) {
     console.error('[db] Erro ao registrar venda:', err.message);
@@ -477,7 +523,7 @@ async function getSalesSummary() {
   for (const [key, whereClause] of Object.entries(periods)) {
     const result = await pool.query(
       `SELECT product_type, COUNT(*)::int AS count, SUM(value_cents)::int AS total_cents
-       FROM sales WHERE ${whereClause} GROUP BY product_type`
+       FROM sales WHERE reembolsada_em IS NULL AND ${whereClause} GROUP BY product_type`
     );
     const byProduct = {};
     let totalCount = 0, totalCents = 0;
@@ -497,7 +543,7 @@ async function getDailySales(days = 14) {
   const result = await pool.query(
     `SELECT date_trunc('day', created_at) AS day, COUNT(*)::int AS count, SUM(value_cents)::int AS total_cents
      FROM sales
-     WHERE created_at >= now() - ($1 || ' days')::interval
+     WHERE reembolsada_em IS NULL AND created_at >= now() - ($1 || ' days')::interval
      GROUP BY day ORDER BY day ASC`,
     [safeDays]
   );
@@ -536,6 +582,7 @@ module.exports = {
   getApprovedReviews,
   getReviewStats,
   recordSale,
+  refundSale,
   getSalesSummary,
   getDailySales,
 };

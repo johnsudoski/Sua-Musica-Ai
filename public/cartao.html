@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartão para imprimir</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/base.css">
+<style>
+.ajuda{padding:24px 0}.ajuda .btn{margin-top:14px}
+.folha{width:min(100% - 32px,560px);aspect-ratio:148/105;margin:0 auto 40px;background:#fff;border:1px solid var(--linha);display:grid;grid-template-columns:42% 1fr;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.folha .foto{background:#10241b url(/natal.jpg) center bottom/cover}
+.folha .txt{padding:7% 8%;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.folha .para{font-weight:600;font-size:clamp(12px,2.6vw,16px)}.folha h1{font-size:clamp(17px,4.4vw,27px);margin-top:5px;overflow-wrap:anywhere}
+.folha .qr{display:flex;align-items:center;gap:12px;font-size:clamp(11px,2.3vw,14px);line-height:1.35}.folha .qr img{width:42%;flex:none}
+@media print{@page{size:A5 landscape;margin:0}.ajuda{display:none}body{background:#fff}.folha{width:210mm;height:148mm;aspect-ratio:auto;border:0;margin:0}.folha .para{font-size:15pt}.folha h1{font-size:26pt}.folha .qr{font-size:12pt}}
+</style></head><body>
+<div class="estreito ajuda"><a class="marca" id="volta" href="/">Sua Música AI</a><p style="margin-top:18px" id="m">Imprima em papel A4 ou A5. Se for A4, escolha “duas por folha” ou recorte depois.</p><button class="btn" id="i" hidden>Imprimir ou salvar em PDF</button></div>
+<div class="folha" id="f" hidden><div class="foto"></div><div class="txt"><div><p class="para" id="p"></p><h1 id="t"></h1><p id="de" style="margin-top:8px;font-size:.95em"></p></div><div class="qr"><img id="q" alt="QR code da música"><span>Aponte a câmera do celular e ouça a sua música.</span></div></div></div>
+<script src="/base.js"></script><script>
+const t = params.get('t') || '';
+api('/api/presente/' + encodeURIComponent(t)).then(d => {
+  if (d.ocasiao !== 'natal') $('.foto').style.backgroundImage = 'url(/geral.jpg)';
+  $('#p').textContent = 'Para ' + (d.nome === 'sua família' ? 'a nossa família' : d.nome); $('#t').textContent = d.titulo || 'Uma música para você'; $('#de').textContent = d.de ? 'De ' + d.de : '';
+  $('#q').src = d.qr; $('#volta').href = '/entrega?t=' + t; $('#f').hidden = $('#i').hidden = false; $('#i').onclick = () => print();
+}).catch(x => { $('#m').textContent = x.message; });
+</script></body></html>

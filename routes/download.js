@@ -1,118 +1,45 @@
-/**
- * Rota de download seguro do MP3
- */
-
+/** Download e reprodução por token. Funciona depois de reiniciar o servidor. */
 const express = require('express');
-const path = require('path');
-const fs = require('fs');
-const https = require('https');
+const midia = require('../services/midia');
+const p = require('../services/pedidos');
+const { generateQrDataUri } = require('../services/qrGenerator');
 
 const router = express.Router();
+const erro = res => e => { console.error('[midia]', e.message); if (!res.headersSent) res.status(500).send('Não conseguimos abrir o arquivo agora. Tente de novo em instantes.'); };
 
-// ─── GET /api/download/:token ───
-router.get('/download/:token', async (req, res) => {
-  const { token } = req.params;
-  const tokenData = global.downloadTokens.get(token);
+async function servir(req, res, anexo) {
+  const m = await midia.obter(req.params.token);
+  if (!m) return res.status(404).send('Este link não existe mais. Fale com o suporte: suportesuamusicaai@gmail.com');
+  const f = await midia.arquivo(m);
+  if (!f) return res.status(404).send('Arquivo não disponível.');
+  const ext = m.tipo === 'video' ? 'mp4' : 'mp3';
+  if (anexo) res.attachment(`Musica para ${m.nome || 'voce'}${m.tipo === 'musica2' ? ' - versao 2' : ''}.${ext}`.replace(/[^\p{L}\p{N} .,-]/gu, ''));
+  res.type(ext === 'mp4' ? 'video/mp4' : 'audio/mpeg').set('Cache-Control', 'private, max-age=86400').sendFile(f);
+}
+router.get('/download/:token', (req, res) => servir(req, res, true).catch(erro(res)));
+router.get('/listen/:token', (req, res) => servir(req, res, false).catch(erro(res)));
 
-  if (!tokenData) {
-    return res.status(404).send('Link não encontrado ou expirado.');
-  }
-
-  if (new Date() > tokenData.expiresAt) {
-    global.downloadTokens.delete(token);
-    return res.status(410).send('Este link de download expirou (validade: 48h). Entre em contato com o suporte.');
-  }
-
-  // Detecta tipo de mídia
-  const isVideo   = tokenData.isVideo || !!tokenData.videoUrl;
-  const mediaUrl  = tokenData.videoUrl || tokenData.audioUrl;
-  const extension = isVideo ? '.mp4' : '.mp3';
-  const mimeType  = isVideo ? 'video/mp4' : 'audio/mpeg';
-
-  // Se temos arquivo local
-  if (tokenData.filePath && fs.existsSync(tokenData.filePath)) {
-    const order = global.pendingOrders.get(tokenData.orderId);
-    const nome = order?.formData?.nomeDestinatario || 'musica';
-    const filename = `SuaMusicaAI-${nome}${extension}`.replace(/[^a-zA-Z0-9\-_.]/g, '_');
-
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Type', mimeType);
-    return fs.createReadStream(tokenData.filePath).pipe(res);
-  }
-
-  // Se temos URL remota (proxy para manter token seguro)
-  if (mediaUrl) {
-    const order = global.pendingOrders.get(tokenData.orderId);
-    const nome = order?.formData?.nomeDestinatario || 'musica';
-    const filename = `SuaMusicaAI-${nome}${extension}`.replace(/[^a-zA-Z0-9\-_.]/g, '_');
-
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Type', mimeType);
-
-    https.get(mediaUrl, (mediaRes) => {
-      mediaRes.pipe(res);
-    }).on('error', () => {
-      res.status(500).send('Erro ao baixar arquivo. Tente novamente.');
-    });
-    return;
-  }
-
-  return res.status(404).send('Arquivo não disponível.');
-});
-
-// ─── GET /api/reveal/:token ─── (dados pra página de revelação/QR code)
-router.get('/reveal/:token', (req, res) => {
-  const { token } = req.params;
-  const tokenData = global.downloadTokens.get(token);
-  if (!tokenData) return res.status(404).json({ error: 'not_found' });
-  if (new Date() > tokenData.expiresAt) return res.status(410).json({ error: 'expired' });
-
-  const order = global.pendingOrders.get(tokenData.orderId);
-  res.json({
-    ready: true,
-    nomeDestinatario: order?.formData?.nomeDestinatario || '',
-    genero: order?.formData?.genero || '',
-    isVideo: tokenData.isVideo || !!tokenData.videoUrl,
+// Dados da página de presente e da página de entrega.
+router.get('/presente/:token', (req, res) => (async () => {
+  const m = await midia.obter(req.params.token);
+  if (!m) return res.status(404).json({ error: 'not_found' });
+  const o = await p.obter(m.order_id);
+  const arquivos = o ? Object.fromEntries((await midia.doPedido(m.order_id)).map(x => [x.tipo, x.token])) : { [m.tipo]: m.token };
+  const base = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).trim();
+  res.set('Cache-Control', 'no-store').json({
+    nome: m.nome, titulo: o?.titulo, letra: o?.letra, de: o?.form_data?.de, ocasiao: o?.form_data?.ocasiao, produto: o?.produto, arquivos,
+    link: `${base}/presente?t=${m.token}`, qr: await generateQrDataUri(`${base}/presente?t=${m.token}`),
   });
-});
+})().catch(erro(res)));
 
-// ─── GET /api/listen/:token ─── (mesma mídia do download, mas tocando inline no navegador)
-router.get('/listen/:token', async (req, res) => {
-  const { token } = req.params;
-  const tokenData = global.downloadTokens.get(token);
-  if (!tokenData) return res.status(404).send('Link não encontrado ou expirado.');
-  if (new Date() > tokenData.expiresAt) return res.status(410).send('Este link expirou.');
+// Formato antigo, usado por ouvir.html em links já enviados.
+router.get('/reveal/:token', (req, res) => midia.obter(req.params.token)
+  .then(m => (m ? res.json({ ready: true, nomeDestinatario: m.nome || '', genero: m.genero || '', isVideo: m.tipo === 'video' }) : res.status(404).json({ error: 'not_found' })))
+  .catch(erro(res)));
 
-  const isVideo   = tokenData.isVideo || !!tokenData.videoUrl;
-  const mediaUrl  = tokenData.videoUrl || tokenData.audioUrl;
-  const mimeType  = isVideo ? 'video/mp4' : 'audio/mpeg';
-
-  if (tokenData.filePath && fs.existsSync(tokenData.filePath)) {
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Content-Type', mimeType);
-    return fs.createReadStream(tokenData.filePath).pipe(res);
-  }
-
-  if (mediaUrl) {
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Content-Type', mimeType);
-    https.get(mediaUrl, (mediaRes) => { mediaRes.pipe(res); })
-      .on('error', () => res.status(500).send('Erro ao carregar áudio.'));
-    return;
-  }
-
-  return res.status(404).send('Arquivo não disponível.');
-});
-
-// ─── GET /api/order-status/:orderId ─── (polling do frontend)
-router.get('/order-status/:orderId', (req, res) => {
-  const order = global.pendingOrders.get(req.params.orderId);
-  if (!order) return res.status(404).json({ error: 'Pedido não encontrado' });
-
-  res.json({
-    status: order.status,
-    downloadToken: order.status === 'complete' ? order.downloadToken : null,
-  });
-});
+// Usado pelas páginas de créditos e VIP.
+router.get('/order-status/:orderId', (req, res) => p.obter(req.params.orderId)
+  .then(o => (o ? res.json({ status: o.status, downloadToken: o.status === 'complete' ? o.download_token : null }) : res.status(404).json({ error: 'Pedido não encontrado' })))
+  .catch(erro(res)));
 
 module.exports = router;

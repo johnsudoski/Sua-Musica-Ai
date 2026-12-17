@@ -80,7 +80,7 @@ function buildHtml({ nomeDestinatario, downloadUrl, appUrl, qrDataUri, listenUrl
       </p>
       <a href="${downloadUrl}" class="btn">⬇️ Baixar minha música agora</a>
       <p class="note">
-        ⏰ <strong>Importante:</strong> Este link expira em 48 horas por segurança.
+        ⏰ <strong>Importante:</strong> Este link vale por 1 ano 
         Salve o arquivo no seu celular ou computador assim que baixar.
       </p>
       ${buildQrSection({ qrDataUri, listenUrl })}
@@ -213,7 +213,7 @@ async function dispatchEmail({ to, subject, html, text, logLabel = '' }) {
  * (ouvir.html) -- nunca bloqueia o envio se a geração do QR falhar.
  */
 async function sendDownloadEmail({ to, nomeDestinatario, downloadUrl, audioUrl, downloadToken, letterUrl }) {
-  const appUrl  = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl  = base();
   const subject = `🎵 Sua música para ${nomeDestinatario} está pronta para download!`;
 
   let qrDataUri = null;
@@ -226,7 +226,7 @@ async function sendDownloadEmail({ to, nomeDestinatario, downloadUrl, audioUrl, 
   }
 
   const html = buildHtml({ nomeDestinatario, downloadUrl, appUrl, qrDataUri, listenUrl, reviewUrl, letterUrl });
-  const text = `Sua música para ${nomeDestinatario} está pronta!\n\nDownload: ${downloadUrl}${listenUrl ? `\nOuvir na hora: ${listenUrl}` : ''}${letterUrl ? `\n💌 Bônus - sua carta de amor: ${letterUrl}` : ''}\n\n⏰ Link expira em 48h. Salve o arquivo!\n\nEquipe SuaMúsicaAI`;
+  const text = `Sua música para ${nomeDestinatario} está pronta!\n\nDownload: ${downloadUrl}${listenUrl ? `\nOuvir na hora: ${listenUrl}` : ''}${letterUrl ? `\n💌 Bônus - sua carta de amor: ${letterUrl}` : ''}\n\n⏰ link vale por 1 ano. Salve o arquivo!\n\nEquipe SuaMúsicaAI`;
   return dispatchEmail({ to, subject, html, text, logLabel: '' });
 }
 
@@ -271,7 +271,7 @@ function buildPack3Html({ nomeDestinatario, downloadUrls, appUrl }) {
       </p>
       ${buttons}
       <p class="note">
-        ⏰ <strong>Importante:</strong> Os links expiram em 48 horas.
+        ⏰ <strong>Importante:</strong> Os links valem por 1 ano.
         Baixe e salve os arquivos agora!
       </p>
       <p>Com carinho,<br><strong>Equipe SuaMúsicaAI</strong></p>
@@ -291,12 +291,12 @@ function buildPack3Html({ nomeDestinatario, downloadUrls, appUrl }) {
  * Envia email com 3 links de download (Pacote 3 Músicas).
  */
 async function sendPack3Email({ to, nomeDestinatario, downloadUrls }) {
-  const appUrl  = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl  = base();
   const subject = `🎵 Seu Pacote 3 Músicas para ${nomeDestinatario} está pronto!`;
   const html    = buildPack3Html({ nomeDestinatario, downloadUrls, appUrl });
   const text    = `Seu Pacote 3 Músicas para ${nomeDestinatario} está pronto!\n\n`
     + downloadUrls.map((url, i) => `Música ${i + 1}: ${url}`).join('\n')
-    + '\n\n⏰ Links expiram em 48h. Salve os arquivos!\n\nEquipe SuaMúsicaAI';
+    + '\n\n⏰ Os links valem por 1 ano. Salve os arquivos!\n\nEquipe SuaMúsicaAI';
   return dispatchEmail({ to, subject, html, text, logLabel: 'Pacote 3 Músicas' });
 }
 
@@ -347,7 +347,7 @@ function buildVideoHtml({ nomeDestinatario, mp3DownloadUrl, videoDownloadUrl, ap
       </p>
       <a href="${videoDownloadUrl}" class="btn btn-video">🎬 Baixar Vídeo com Letra</a>
       <p class="note" style="margin-top:20px;">
-        ⏰ <strong>Importante:</strong> Os links expiram em 48 horas.
+        ⏰ <strong>Importante:</strong> Os links valem por 1 ano.
         Baixe e salve os arquivos agora!
       </p>
       ${buildBonusSection({ appUrl })}
@@ -370,12 +370,12 @@ function buildVideoHtml({ nomeDestinatario, mp3DownloadUrl, videoDownloadUrl, ap
  * Envia email com MP3 + vídeo com letra (produto Vídeo com Letra).
  */
 async function sendVideoEmail({ to, nomeDestinatario, mp3DownloadUrl, videoDownloadUrl }) {
-  const appUrl  = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl  = base();
   const subject = `🎵🎬 Sua música + vídeo com letra para ${nomeDestinatario} estão prontos!`;
   const html    = buildVideoHtml({ nomeDestinatario, mp3DownloadUrl, videoDownloadUrl, appUrl });
   const text    = `Sua música + vídeo para ${nomeDestinatario} estão prontos!\n\n`
     + `MP3: ${mp3DownloadUrl}\nVídeo: ${videoDownloadUrl}\n\n`
-    + '⏰ Links expiram em 48h. Baixe agora!\n\nEquipe SuaMúsicaAI';
+    + '⏰ Os links valem por 1 ano. Baixe agora!\n\nEquipe SuaMúsicaAI';
   return dispatchEmail({ to, subject, html, text, logLabel: 'Vídeo+MP3' });
 }
 
@@ -435,7 +435,7 @@ function buildCreditsHtml({ balance, creditsUrl, appUrl }) {
  * Envia email avisando que os créditos do Pacote 3 Músicas foram liberados.
  */
 async function sendCreditsEmail({ to, balance, creditsUrl }) {
-  const appUrl  = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl  = base();
   const subject = `🎵 Seus ${balance} créditos de música estão liberados!`;
   const html    = buildCreditsHtml({ balance, creditsUrl, appUrl });
   const text    = `Sua compra foi confirmada! Você tem ${balance} música(s) disponível(is).\n\nCrie agora: ${creditsUrl}\n\nUse o mesmo email desta compra.\n\nEquipe SuaMúsicaAI`;
@@ -443,77 +443,57 @@ async function sendCreditsEmail({ to, balance, creditsUrl }) {
 }
 
 // ── Template: Recuperação de preview abandonado ──
-function buildAbandonedPreviewHtml({ nomeDestinatario, checkoutUrl, appUrl }) {
-  return `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sua música pra ${nomeDestinatario} ainda tá esperando 🎵</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0D0D1A; color: #fff; margin: 0; padding: 20px; }
-    .container { max-width: 580px; margin: 0 auto; background: #161628; border-radius: 16px; overflow: hidden; }
-    .header { background: linear-gradient(135deg, #E91E8C, #7B2FBE); padding: 40px 30px; text-align: center; }
-    .header h1 { margin: 0; font-size: 26px; color: #fff; }
-    .body { padding: 32px 30px; }
-    .body p { color: #ccc; line-height: 1.6; margin: 0 0 16px; }
-    .name { color: #E91E8C; font-weight: bold; }
-    .btn { display: block; background: linear-gradient(135deg, #E91E8C, #7B2FBE); color: #fff !important; text-decoration: none; text-align: center; padding: 16px 32px; border-radius: 50px; font-size: 18px; font-weight: bold; margin: 24px 0; }
-    .price-note { text-align: center; font-size: 13px; color: #888; margin-top: -12px; }
-    .guarantee { background: #1c1830; border: 1px solid rgba(233,30,140,0.25); border-radius: 12px; padding: 16px 18px; font-size: 13px; color: #ccc; margin-top: 20px; }
-    .footer { padding: 24px 30px; border-top: 1px solid #2a2a45; text-align: center; }
-    .footer p { color: #555; font-size: 13px; margin: 0; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>🎵 Ainda dá tempo</h1>
-    </div>
-    <div class="body">
-      <p>Olá! 💕</p>
-      <p>
-        Você ouviu o preview da música pra <span class="name">${nomeDestinatario}</span> e não finalizou.
-        Ela continua exatamente do jeito que você criou — com o nome e a história de vocês.
-      </p>
-      <a href="${checkoutUrl}" class="btn">🎵 Finalizar minha música — R$19,90</a>
-      <p class="price-note">PIX ou cartão · Entrega automática no seu email</p>
-      <div class="guarantee">
-        🛡️ Se a versão completa não ficar tão boa quanto o preview, devolvemos 100% do valor. Sem burocracia.
-      </div>
-      <p style="margin-top:24px;">Com carinho,<br><strong>Equipe SuaMúsicaAI</strong></p>
-    </div>
-    <div class="footer">
-      <p>SuaMúsicaAI • O presente mais emocionante do Brasil 🇧🇷</p>
-      <p style="margin-top:8px;"><a href="${appUrl}" style="color:#E91E8C;">Criar outra música</a></p>
-      <p style="margin-top:8px;">Dúvidas? <a href="mailto:suportesuamusicaai@gmail.com" style="color:#888;">suportesuamusicaai@gmail.com</a></p>
-    </div>
-  </div>
-</body>
-</html>`.trim();
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const base = () => (process.env.APP_URL || 'https://sua-musica-ai-production.up.railway.app').trim().replace(/\/$/, '');
+
+/** Moldura dos e-mails novos: clara, um botão só. */
+function moldura({ titulo, corpo, botao, link, fim = '' }) {
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#f3efe6;font-family:Helvetica,Arial,sans-serif;color:#1d2b23;">
+<div style="max-width:540px;margin:0 auto;padding:32px 20px;">
+<div style="background:#fff;border-radius:14px;padding:32px 28px;">
+<h1 style="font-size:24px;line-height:1.25;margin:0 0 16px;">${titulo}</h1>
+<div style="font-size:16px;line-height:1.6;">${corpo}</div>
+<p style="margin:28px 0;"><a href="${link}" style="display:inline-block;background:#b3261e;color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:15px 26px;border-radius:10px;">${botao}</a></p>
+<div style="font-size:14px;line-height:1.6;color:#55635b;">${fim}</div>
+</div>
+<p style="font-size:12px;color:#6b776f;line-height:1.6;padding:0 8px;">Sua Música AI. Dúvidas: <a href="mailto:suportesuamusicaai@gmail.com" style="color:#55635b;">suportesuamusicaai@gmail.com</a></p>
+</div></body></html>`;
 }
 
-/**
- * Envia lembrete pra quem ouviu o preview e não comprou. Link de checkout
- * vai direto pro Ticto com orderId/email pré-preenchidos (mesmo mecanismo
- * do openCheckout() do frontend) -- não depende do preview em memória no
- * navegador nem do arquivo de preview ainda existir em disco.
- */
-async function sendAbandonedPreviewEmail({ to, nomeDestinatario, orderId }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
-  const checkoutBase = process.env.TICTO_CHECKOUT_MP3 || 'https://checkout.ticto.app/OD11F0BEB';
-  const checkoutUrl = new URL(checkoutBase);
-  checkoutUrl.searchParams.set('utm_campaign', orderId);
-  checkoutUrl.searchParams.set('email', to);
-
-  const subject = `🎵 Sua música pra ${nomeDestinatario} ainda tá esperando`;
-  const html = buildAbandonedPreviewHtml({ nomeDestinatario, checkoutUrl: checkoutUrl.toString(), appUrl });
-  const text = `Você ouviu o preview da música pra ${nomeDestinatario} e não finalizou.\n\nFinalizar agora (R$19,90): ${checkoutUrl.toString()}\n\nSe a versão completa não ficar tão boa quanto o preview, devolvemos 100% do valor.\n\nEquipe SuaMúsicaAI`;
-  return dispatchEmail({ to, subject, html, text, logLabel: 'recuperação de preview' });
+/** Entrega: um link só, que abre as duas versões, o vídeo e o cartão. */
+async function sendPedidoPronto({ to, nome, token, kit }) {
+  const link = `${base()}/entrega?t=${token}`;
+  return dispatchEmail({
+    to, logLabel: 'entrega',
+    subject: `A música para ${nome} está pronta`,
+    html: moldura({
+      titulo: `A música para ${esc(nome)} está pronta`,
+      corpo: kit ? '<p style="margin:0;">Na sua página estão as duas versões completas, o vídeo com a letra e o cartão com QR code para imprimir.</p>' : '<p style="margin:0;">Na sua página estão as duas versões completas, para ouvir e baixar.</p>',
+      botao: 'Abrir minha música', link,
+      fim: 'O link vale por 1 ano. Mesmo assim, baixe os arquivos e teste o som antes da hora de mostrar.',
+    }),
+    text: `A música para ${nome} está pronta.\n\nAbrir: ${link}\n\nO link vale por 1 ano. Baixe os arquivos e teste o som antes da hora de mostrar.\n\nSua Música AI`,
+  });
 }
 
-// ── Template genérico de bônus (usado pelos 3 order bumps) ──
+/** Lembrete para quem ouviu a prévia e não comprou. Volta para a música, não direto para o pagamento. */
+async function sendAbandonedPreviewEmail({ to, nomeDestinatario, orderId, natal }) {
+  const link = `${base()}/?pedido=${orderId}`;
+  const prazo = natal ? 'Para tocar na ceia, finalize até 24 de dezembro, às 18h.' : 'A música fica guardada por alguns dias.';
+  return dispatchEmail({
+    to, logLabel: 'recuperação de prévia',
+    subject: `A música para ${nomeDestinatario} ficou guardada`,
+    html: moldura({
+      titulo: `A música para ${esc(nomeDestinatario)} ficou guardada`,
+      corpo: `<p style="margin:0 0 12px;">Você ouviu o trecho e parou ali. A letra e as duas versões continuam do jeito que você deixou.</p><p style="margin:0;">${prazo}</p>`,
+      botao: 'Ouvir de novo', link,
+      fim: 'A música completa custa R$ 19,90. Você tem 7 dias para pedir o dinheiro de volta. Este é o único lembrete que vamos mandar.',
+    }),
+    text: `Você ouviu o trecho da música para ${nomeDestinatario} e parou ali. Ela continua guardada.\n\nOuvir de novo: ${link}\n\n${prazo}\n\nEste é o único lembrete que vamos mandar.\n\nSua Música AI`,
+  });
+}
+
 function buildSimpleBonusHtml({ title, introHtml, bodyHtml, appUrl }) {
   return `
 <!DOCTYPE html>
@@ -561,19 +541,19 @@ function buildSimpleBonusHtml({ title, introHtml, bodyHtml, appUrl }) {
  * Order Bump 1: Áudio-Mensagem Personalizada -- entrega a versão instrumental.
  */
 async function sendBumpInstrumentalEmail({ to, nomeDestinatario, downloadUrl }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl = base();
   const subject = `🎤 Sua versão instrumental para gravar por cima está pronta`;
   const introHtml = `<p>Olá! 💕</p><p>Aqui está a versão <strong>instrumental</strong> (sem voz) da música de <strong>${nomeDestinatario}</strong> -- pronta pra você gravar sua própria voz por cima.</p>`;
   const bodyHtml = `
     <a href="${downloadUrl}" class="btn">⬇️ Baixar instrumental agora</a>
-    <p style="font-size:13px;color:#888;">⏰ O link expira em 48 horas -- baixe e salve o arquivo assim que puder.</p>
+    <p style="font-size:13px;color:#888;">⏰ O link vale por 1 ano -- baixe e salve o arquivo assim que puder.</p>
     <p><strong>Como gravar sua mensagem:</strong></p>
     <p>1. Toque o instrumental no celular ou computador<br>
     2. Grave sua voz falando por cima (qualquer app de gravação de tela ou um app de mixagem simples resolve)<br>
     3. Fale com naturalidade -- não precisa decorar nada, pode ler</p>
     <p style="font-size:13px;color:#f9a8d4;">💡 Dica: grave num lugar silencioso e fale mais perto do microfone do que parece necessário -- o instrumental já preenche o resto.</p>`;
   const html = buildSimpleBonusHtml({ title: '🎤 Sua versão instrumental está pronta', introHtml, bodyHtml, appUrl });
-  const text = `Sua versão instrumental (sem voz) da música de ${nomeDestinatario} está pronta.\n\nBaixar: ${downloadUrl}\n\n⏰ Link expira em 48h.\n\nEquipe SuaMúsicaAI`;
+  const text = `Sua versão instrumental (sem voz) da música de ${nomeDestinatario} está pronta.\n\nBaixar: ${downloadUrl}\n\n⏰ link vale por 1 ano.\n\nEquipe SuaMúsicaAI`;
   return dispatchEmail({ to, subject, html, text, logLabel: 'bump instrumental' });
 }
 
@@ -581,7 +561,7 @@ async function sendBumpInstrumentalEmail({ to, nomeDestinatario, downloadUrl }) 
  * Order Bump 2: Kit "Datas Especiais" -- entrega as 12 cartas geradas.
  */
 async function sendBumpCartasEmail({ to, nomeDestinatario, letters }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl = base();
   const subject = `💌 Seu Kit de 12 Cartas para ${nomeDestinatario} está pronto`;
   const introHtml = `<p>Olá! 💕</p><p>Aqui está seu <strong>Kit de 12 Cartas</strong> -- uma para cada ocasião especial com <strong>${nomeDestinatario}</strong>. É só copiar, adaptar se quiser, e usar na hora certa.</p>`;
   const cardsHtml = (letters || []).map(l => `
@@ -600,7 +580,7 @@ async function sendBumpCartasEmail({ to, nomeDestinatario, letters }) {
  * Order Bump 3: Playlist Romântica Curada -- entrega a curadoria fixa do gênero.
  */
 async function sendBumpPlaylistEmail({ to, genero }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl = base();
   const { getPlaylist } = require('./playlistData');
   const tracks = getPlaylist(genero);
   const subject = `🎵 Sua playlist romântica curada está pronta`;
@@ -622,7 +602,7 @@ async function sendBumpPlaylistEmail({ to, genero }) {
  * simplesmente não aparece no email (nunca promete o que não gerou).
  */
 async function sendUpsellAlbumEmail({ to, nomeDestinatario, songs, coverUrl, timelineUrl, behindTheScenes }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl = base();
   const subject = `🎼 Seu Álbum Completo para ${nomeDestinatario} está pronto`;
   const introHtml = `<p>Olá! 💕</p><p>Seu <strong>Álbum Completo</strong> está pronto -- as músicas extras contando outros capítulos da história com <strong>${nomeDestinatario}</strong>.</p>`;
 
@@ -635,10 +615,10 @@ async function sendUpsellAlbumEmail({ to, nomeDestinatario, songs, coverUrl, tim
   const btsHtml = behindTheScenes ? `<p style="margin-top:20px;"><strong>📖 Behind the Scenes:</strong></p><p style="white-space:pre-wrap;font-size:13.5px;color:#ccc;background:#1c1830;border-radius:10px;padding:14px;margin-top:8px;">${behindTheScenes.replace(/</g, '&lt;')}</p>` : '';
 
   const bodyHtml = `${songsHtml}${coverHtml}${timelineHtml}${btsHtml}
-    <p style="font-size:13px;color:#888;margin-top:20px;">⏰ Os links de download expiram em 48 horas -- baixe e salve os arquivos agora.</p>`;
+    <p style="font-size:13px;color:#888;margin-top:20px;">⏰ Os links valem por 1 ano. Baixe e salve os arquivos.</p>`;
 
   const html = buildSimpleBonusHtml({ title: '🎼 Seu Álbum Completo', introHtml, bodyHtml, appUrl });
-  const text = `Seu Álbum Completo para ${nomeDestinatario} está pronto!\n\n` + (songs || []).map((s, i) => `Música ${i + 2} (${s.tema}): ${s.downloadUrl}`).join('\n') + '\n\n⏰ Links expiram em 48h.\n\nEquipe SuaMúsicaAI';
+  const text = `Seu Álbum Completo para ${nomeDestinatario} está pronto!\n\n` + (songs || []).map((s, i) => `Música ${i + 2} (${s.tema}): ${s.downloadUrl}`).join('\n') + '\n\n⏰ Os links valem por 1 ano.\n\nEquipe SuaMúsicaAI';
   return dispatchEmail({ to, subject, html, text, logLabel: 'upsell álbum' });
 }
 
@@ -646,7 +626,7 @@ async function sendUpsellAlbumEmail({ to, nomeDestinatario, songs, coverUrl, tim
  * Upsell 2: VIP Acesso Ilimitado -- confirma a ativação e o prazo.
  */
 async function sendUpsellVipEmail({ to, vipUntil, vipUrl }) {
-  const appUrl = process.env.APP_URL || 'https://suamusicaai.com.br';
+  const appUrl = base();
   const dataFormatada = new Date(vipUntil).toLocaleDateString('pt-BR');
   const subject = `👑 Seu Acesso VIP está ativo`;
   const introHtml = `<p>Olá! 💕</p><p>Seu <strong>Acesso VIP Ilimitado</strong> está ativo -- músicas, vídeos e cartas sem limite até <strong>${dataFormatada}</strong>.</p>`;
@@ -658,4 +638,4 @@ async function sendUpsellVipEmail({ to, vipUntil, vipUrl }) {
   return dispatchEmail({ to, subject, html, text, logLabel: 'upsell VIP' });
 }
 
-module.exports = { sendDownloadEmail, sendPack3Email, sendVideoEmail, sendCreditsEmail, sendAbandonedPreviewEmail, sendBumpInstrumentalEmail, sendBumpCartasEmail, sendBumpPlaylistEmail, sendUpsellAlbumEmail, sendUpsellVipEmail };
+module.exports = { dispatchEmail, sendPedidoPronto, sendDownloadEmail, sendPack3Email, sendVideoEmail, sendCreditsEmail, sendAbandonedPreviewEmail, sendBumpInstrumentalEmail, sendBumpCartasEmail, sendBumpPlaylistEmail, sendUpsellAlbumEmail, sendUpsellVipEmail };

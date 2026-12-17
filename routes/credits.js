@@ -10,6 +10,7 @@ const db = require('../services/db');
 const { generateFull } = require('../services/suno');
 const { generateLoveLetter } = require('../services/letterAI');
 const emailService = require('../services/email');
+const midia = require('../services/midia');
 
 const router = express.Router();
 
@@ -55,7 +56,6 @@ router.post('/generate', async (req, res) => {
     createdAt: new Date(),
     source: 'credits',
   };
-  global.pendingOrders.set(orderId, pendingOrder);
   db.saveOrder(pendingOrder); // backup no Postgres -- não bloqueia a resposta
 
   res.json({ success: true, orderId, message: 'Música em produção. Isso leva de 3 a 5 minutos.' });
@@ -64,11 +64,9 @@ router.post('/generate', async (req, res) => {
   let audioUrl, token;
   try {
     ({ audioUrl } = await generateFull(formData));
-    token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    global.downloadTokens.set(token, { orderId, audioUrl, expiresAt });
+    token = await midia.guardar({ orderId, nome: nomeDestinatario, genero, url: audioUrl });
 
-    const order = global.pendingOrders.get(orderId);
+    const order = pendingOrder;
     order.status        = 'complete';
     order.downloadToken = token;
     order.fullAudioUrl   = audioUrl;
@@ -76,7 +74,7 @@ router.post('/generate', async (req, res) => {
   } catch (err) {
     // Falha de verdade -- a música não existe. Devolve o crédito.
     console.error(`[credits/generate] Erro ao gerar música (orderId ${orderId}):`, err.message);
-    const order = global.pendingOrders.get(orderId);
+    const order = pendingOrder;
     if (order) { order.status = 'error'; db.saveOrder(order); }
     await db.grantCredits(normalizedEmail, 1).catch(() => {});
     return;
@@ -92,7 +90,7 @@ router.post('/generate', async (req, res) => {
     const letterId = crypto.randomBytes(12).toString('hex');
     await db.createLetter({ letterId, orderId, email: normalizedEmail, nomeDestinatario, relacao, memoria, letterText });
     await db.markLetterPaid(letterId, normalizedEmail); // bônus: já entra liberada, sem paywall
-    letterUrl = `${process.env.APP_URL}/carta.html?letterId=${letterId}`;
+    letterUrl = `${(process.env.APP_URL || '').trim()}/carta.html?letterId=${letterId}`;
   } catch (letterErr) {
     console.error(`[credits/generate] Bônus de carta falhou para orderId ${orderId} (música segue normal):`, letterErr.message);
   }
@@ -104,7 +102,7 @@ router.post('/generate', async (req, res) => {
     await emailService.sendDownloadEmail({
       to: normalizedEmail,
       nomeDestinatario,
-      downloadUrl: `${process.env.APP_URL}/api/download/${token}`,
+      downloadUrl: `${(process.env.APP_URL || '').trim()}/api/download/${token}`,
       audioUrl,
       downloadToken: token,
       letterUrl,

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uma música para você</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#10241b">
+<link rel="stylesheet" href="/base.css">
+<style>body{background:var(--noite);color:#fff}main{padding:48px 0 70px;text-align:center}h1{font-size:clamp(38px,11vw,62px);font-weight:800;margin-bottom:12px}.para{font-size:21px;color:var(--luz);font-weight:600;margin-bottom:14px}#de{color:#cfdcd2;font-size:18px}.toca{width:112px;height:112px;border-radius:50%;border:0;background:var(--luz);color:var(--noite);cursor:pointer;margin:34px auto 12px;display:grid;place-items:center}.toca svg{width:46px;height:46px}pre{font:600 23px/1.6 Gabarito,sans-serif;white-space:pre-wrap;margin:40px 0 0}.sai{margin-top:56px;color:#a9bbae;font-size:15px}</style></head>
+<body><main class="estreito"><p class="para" id="p"></p><h1 id="t">Abrindo</h1><p id="de"></p>
+<button class="toca" id="b" hidden aria-label="Tocar a música"><svg viewBox="0 0 24 24" fill="currentColor"><path id="ic" d="M7 4v16l13-8z"/></svg></button>
+<audio id="a" controls hidden preload="metadata"></audio><pre id="l"></pre><p class="sai"><a href="/?utm_source=presente">Feito na Sua Música AI</a></p></main>
+<script src="/base.js"></script><script>
+api('/api/presente/' + encodeURIComponent(params.get('t') || '')).then(d => {
+  $('#p').textContent = 'Para ' + (d.nome === 'sua família' ? 'a nossa família' : d.nome); $('#t').textContent = d.titulo || 'Uma música para você'; if (d.de) $('#de').textContent = 'De ' + d.de;
+  $('#l').textContent = (d.letra || '').replace(/^\[.*\]\n?/gm, '');
+  const a = $('#a'), b = $('#b'); a.src = '/api/listen/' + (d.arquivos.musica || params.get('t')); a.hidden = b.hidden = false;
+  b.onclick = () => a.paused ? a.play() : a.pause();
+  a.onplay = () => { $('#ic').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z'); b.setAttribute('aria-label', 'Pausar'); };
+  a.onpause = () => { $('#ic').setAttribute('d', 'M7 4v16l13-8z'); b.setAttribute('aria-label', 'Tocar a música'); };
+}).catch(x => { $('#t').textContent = x.http === 404 ? 'Este link não existe mais' : 'Não abriu agora'; $('#de').textContent = x.http === 404 ? '' : x.message; });
+</script></body></html>

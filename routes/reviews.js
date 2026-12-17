@@ -6,6 +6,7 @@
 
 const express = require('express');
 const db = require('../services/db');
+const midia = require('../services/midia');
 
 const router = express.Router();
 
@@ -18,20 +19,20 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Token e nota (1-5) são obrigatórios.' });
   }
 
-  const tokenData = global.downloadTokens.get(token);
+  const tokenData = await midia.obter(token).catch(() => null);
   if (!tokenData) {
     return res.status(404).json({ error: 'Link de avaliação inválido ou expirado.' });
   }
 
-  const orderId = tokenData.orderId;
+  const orderId = tokenData.order_id;
   const jaAvaliou = await db.hasReviewForOrder(orderId).catch(() => false);
   if (jaAvaliou) {
     return res.status(409).json({ error: 'Esse pedido já foi avaliado. Obrigado!' });
   }
 
-  const order = global.pendingOrders.get(orderId);
-  const email = order?.emailEntrega || order?.formData?.emailEntrega || null;
-  const nomeDestinatario = order?.formData?.nomeDestinatario || null;
+  const order = await db.getOrder(orderId).catch(() => null);
+  const email = order?.email || null;
+  const nomeDestinatario = order?.form_data?.nomeDestinatario || null;
 
   try {
     await db.createReview({ orderId, email, nomeDestinatario, rating: ratingNum, texto: (texto || '').slice(0, 1000) });
