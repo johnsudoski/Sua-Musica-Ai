@@ -16,7 +16,7 @@ const RELACAO = {
 };
 
 const OCASIAO = {
-  natal: 'Natal em família. A música vai tocar na ceia. Use a mesa, a casa cheia e o reencontro, sem clichê de sino e neve: é verão no Brasil.',
+  natal: 'Natal em família. A música vai tocar na ceia. O centro é a história contada; a mesa e o reencontro são pano de fundo. Não fale do clima nem compare com Natal de outros países.',
   aniversario: 'Aniversário da pessoa homenageada.',
   amor: 'Declaração de amor, sem data específica.',
   gratidao: 'Agradecimento, sem data específica.',
