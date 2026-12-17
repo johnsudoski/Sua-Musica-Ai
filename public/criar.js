@@ -16,6 +16,7 @@ const CHAMADAS = {
 };
 const para = params.get('para');
 if (!NATAL) {
+  document.body.classList.remove('natal');
   $$('.so-natal').forEach(e => { e.hidden = true; });
   $$('.so-sempre').forEach(e => { e.hidden = false; });
   $('#titulo').textContent = 'Crie uma música com o nome de quem você ama';
