@@ -47,7 +47,9 @@ app.use(express.urlencoded({ extended: true }));
 const frontendPath = fs.existsSync(path.join(__dirname, 'public'))
   ? path.join(__dirname, 'public')
   : path.join(__dirname, '..', 'frontend');
-app.use(express.static(frontendPath));
+app.use(express.static(frontendPath, {
+  setHeaders: (res, arq) => { if (/\.(jpg|png|mp3|mp4)$/.test(arq)) res.setHeader('Cache-Control', 'public, max-age=604800'); },
+}));
 
 // ─── Criar diretório de downloads temporários ───
 const downloadsDir = path.join(__dirname, 'downloads');
